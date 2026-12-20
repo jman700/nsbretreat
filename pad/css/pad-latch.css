@@ -185,3 +185,18 @@ input[type="range"].pool-slider { accent-color: var(--accent); }
   .pad-tab.active::after { display: none; }
   .pad-main { padding-top: calc(104px + 1.75rem); }
 }
+
+/* ── Pool heating fee note (above Live Controls) ─────────────────────────── */
+.pool-heat-note {
+  margin: 0;
+  padding: 0.9rem 1.1rem;
+  background: var(--white);
+  border: 1px solid var(--tan);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--charcoal-light);
+}
+.pool-heat-note strong { color: var(--charcoal); font-weight: 600; }
