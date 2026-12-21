@@ -7,650 +7,724 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="/css/styles.css">
-  <link rel="stylesheet" href="/pad/css/pad.css">
-  <link rel="stylesheet" href="/pad/css/pad-latch.css">
-  <link rel="stylesheet" href="/css/consent.css">
+  <meta name="theme-color" content="#fbf7ec">
+  <script>document.documentElement.classList.add('js');</script>
+  <link rel="stylesheet" href="/css/fonts.css">
+  <link rel="stylesheet" href="/pad/css/pad-app.css">
+  <!-- data-consent-css stops consent.js injecting a second copy after our overrides -->
+  <link rel="stylesheet" href="/css/consent.css" data-consent-css>
 </head>
-<body>
+<body class="pad-app">
 
-  <!-- ── Nav ── -->
-  <nav class="pad-nav" id="pad-nav">
-    <div class="pad-nav-inner" id="pad-tabs">
-      <span class="pad-logo" aria-label="NSB Retreat">
-        <span class="pad-mark" aria-hidden="true">NSB</span>
-        <span class="pad-wordmark" aria-hidden="true">
-          <span class="pad-name">NSB Retreat</span>
-          <span class="pad-place">New Smyrna Beach, FL</span>
-        </span>
-      </span>
-      <a href="#pool"       class="pad-tab active">Pool &amp; Spa</a>
-      <a href="#beach"      class="pad-tab">Beach</a>
-      <a href="#wifi"       class="pad-tab">WiFi &amp; Tech</a>
-      <a href="#checkin"    class="pad-tab">Check-In</a>
-      <a href="#rules"      class="pad-tab">House Rules</a>
-      <a href="#local"      class="pad-tab">Local Guide</a>
-      <a href="#emergency"  class="pad-tab">Emergency</a>
+  <a class="skip-link" href="#pad-main">Skip to content</a>
+
+  <!-- ── Top bar (phone / small tablet) ── -->
+  <header class="pad-topbar" id="pad-topbar">
+    <span class="brand" aria-hidden="true">
+      <span class="brand-tile">NSB</span>
+      <span class="brand-text"><span class="brand-name">NSB Retreat</span><span class="brand-sub">House guide</span></span>
+    </span>
+    <span class="visually-hidden">NSB Retreat house guide</span>
+    <button type="button" class="menu-btn" id="pad-menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="pad-menu">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+  </header>
+
+  <div class="pad-shell">
+
+    <!-- ── Section menu: bottom sheet on phones, sidebar on wide screens ── -->
+    <div class="sheet-backdrop" id="pad-menu-backdrop" aria-hidden="true"></div>
+    <div class="pad-menu" id="pad-menu" aria-labelledby="pad-menu-title">
+      <span class="sheet-handle" aria-hidden="true"></span>
+
+      <div class="menu-brand" aria-hidden="true">
+        <span class="brand-tile">NSB</span>
+        <span class="brand-text"><span class="brand-name">NSB Retreat</span><span class="brand-sub">New Smyrna Beach, FL</span></span>
+      </div>
+
+      <div class="sheet-head">
+        <h2 class="sheet-title" id="pad-menu-title">House guide</h2>
+        <button type="button" class="sheet-close" id="pad-menu-close" aria-label="Close menu">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+
+      <nav class="menu-nav" aria-label="Sections">
+        <ul class="group menu-list">
+          <li><a class="menu-item" href="#pool" data-section="pool">
+            <span class="icon-tile icon-green"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 16c2 0 2-1.5 4-1.5s2 1.5 4 1.5 2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5M2 20c2 0 2-1.5 4-1.5s2 1.5 4 1.5 2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5M8 12V5a2 2 0 0 1 4 0M16 12V5a2 2 0 0 0-4 0"/></svg></span>
+            <span class="menu-label">Pool &amp; Spa</span>
+            <svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>
+            <svg class="menu-chev" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg>
+          </a></li>
+          <li><a class="menu-item" href="#beach" data-section="beach">
+            <span class="icon-tile icon-gold"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="10" r="4"/><path d="M12 2v1M4.2 5.2l.7.7M2 13h1M21 13h1M19.1 5.9l.7-.7M2 18c2.5 0 2.5-1.5 5-1.5s2.5 1.5 5 1.5 2.5-1.5 5-1.5 2.5 1.5 5 1.5"/></svg></span>
+            <span class="menu-label">Beach &amp; weather</span>
+            <svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>
+            <svg class="menu-chev" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg>
+          </a></li>
+          <li><a class="menu-item" href="#wifi" data-section="wifi">
+            <span class="icon-tile icon-blue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a15 15 0 0 1 20 0"/><circle cx="12" cy="19.5" r="1"/></svg></span>
+            <span class="menu-label">WiFi &amp; TV</span>
+            <svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>
+            <svg class="menu-chev" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg>
+          </a></li>
+          <li><a class="menu-item" href="#checkin" data-section="checkin">
+            <span class="icon-tile icon-brown"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L20 3M16 7l3 3M18 5l2 2"/></svg></span>
+            <span class="menu-label">Check-in &amp; checkout</span>
+            <svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>
+            <svg class="menu-chev" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg>
+          </a></li>
+          <li><a class="menu-item" href="#rules" data-section="rules">
+            <span class="icon-tile icon-charcoal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg></span>
+            <span class="menu-label">House rules</span>
+            <svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>
+            <svg class="menu-chev" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg>
+          </a></li>
+          <li><a class="menu-item" href="#local" data-section="local">
+            <span class="icon-tile icon-plum"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></span>
+            <span class="menu-label">Local guide</span>
+            <svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>
+            <svg class="menu-chev" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg>
+          </a></li>
+        </ul>
+        <ul class="group menu-list">
+          <li><a class="menu-item" href="#emergency" data-section="emergency">
+            <span class="icon-tile icon-red"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg></span>
+            <span class="menu-label">Emergency &amp; safety</span>
+            <svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>
+            <svg class="menu-chev" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg>
+          </a></li>
+        </ul>
+      </nav>
+
+      <a class="btn btn-primary menu-host" href="sms:+14075066654">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.6-.8L3 21l1.9-5.1A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4z"/></svg>
+        Message your host
+      </a>
     </div>
-  </nav>
 
-  <main class="pad-main">
+    <main class="pad-main" id="pad-main">
 
-    <!-- ── 1. Pool & Spa Controls ── -->
-    <section class="pad-section" id="pool">
-      <h2 class="pad-section-title">Pool &amp; Spa Controls</h2>
-
-      <p class="pool-heat-note">
-        <strong>Pool heating</strong> is available for <strong>$40/day</strong> &mdash; just message us to add it.
-      </p>
-
-      <div class="pool-widget" id="pool-widget">
-        <div class="pool-status-header">
-          <h3 class="pool-widget-title">Live Controls</h3>
-          <span class="pool-online-badge offline" id="pool-badge">Loading…</span>
+      <!-- ── 1. Pool & Spa ── -->
+      <section class="pad-section" id="pool" data-label="Pool &amp; Spa" aria-labelledby="pool-title">
+        <div class="title-row">
+          <h1 class="large-title" id="pool-title" tabindex="-1">Pool &amp; Spa</h1>
+          <span class="pool-online-badge offline" id="pool-badge" role="status">Loading…</span>
         </div>
 
-        <!-- Temp display -->
-        <div class="pool-temps">
-          <div class="temp-card">
-            <span class="temp-label">Pool Temp</span>
-            <span class="temp-value" id="pool-temp-val"><span class="temp-loading">–</span></span>
+        <div class="temp-tiles">
+          <div class="temp-tile temp-tile-pool">
+            <span class="tt-label">Pool</span>
+            <span class="tt-value" id="pool-temp-val" data-unit="°"><span class="temp-loading">–</span></span>
+            <span class="tt-sub" id="pool-temp-sub">Checking…</span>
           </div>
-          <div class="temp-card">
-            <span class="temp-label">Spa Temp</span>
-            <span class="temp-value" id="spa-temp-val"><span class="temp-loading">–</span></span>
+          <div class="temp-tile">
+            <span class="tt-label">Spa</span>
+            <span class="tt-value" id="spa-temp-val" data-unit="°"><span class="temp-loading">–</span></span>
+            <span class="tt-sub" id="spa-temp-sub">Checking…</span>
           </div>
         </div>
 
-        <!-- Controls -->
-        <div class="pool-controls">
+        <div class="card heat-card" id="heat-card">
+          <div class="heat-head">
+            <h2 class="card-title">Heat the spa</h2>
+            <span class="heat-target">to <strong id="setpoint-display">102°F</strong></span>
+          </div>
+          <p class="heat-status" id="heater-sub" aria-live="polite">Choose how long, then tap Start</p>
 
-          <!-- Spa Heater + Spa Mode with auto-off timer -->
-          <div class="pool-control-row heater-row">
-            <div class="control-label">
-              Spa Heater
-              <span class="control-sub" id="heater-sub">Select a duration to start</span>
-            </div>
-            <div class="heater-controls">
-              <div id="heater-off-ui" class="heater-dur-btns">
-                <button class="heater-dur-btn" data-hours="1" disabled>1 hr</button>
-                <button class="heater-dur-btn" data-hours="2" disabled>2 hr</button>
-                <button class="heater-dur-btn" data-hours="3" disabled>3 hr</button>
-              </div>
-              <div id="heater-on-ui" class="heater-on-controls" style="display:none">
-                <span class="heater-countdown" id="heater-countdown">–</span>
-                <button class="heater-stop-btn" id="heater-stop-btn" disabled>Stop</button>
-              </div>
-            </div>
+          <div id="heater-off-ui" class="segmented heater-dur-btns" role="group" aria-label="How long to heat">
+            <button type="button" class="heater-dur-btn" data-hours="1" aria-pressed="false" disabled>1 hr</button>
+            <button type="button" class="heater-dur-btn" data-hours="2" aria-pressed="true" disabled>2 hr</button>
+            <button type="button" class="heater-dur-btn" data-hours="3" aria-pressed="false" disabled>3 hr</button>
+          </div>
+          <div id="heater-on-ui" class="heater-on" style="display:none">
+            <span class="heater-countdown" id="heater-countdown">–</span>
+            <span class="heater-cd-label">left on the timer</span>
           </div>
 
-          <!-- Spa Setpoint -->
-          <div class="pool-control-row setpoint-row">
-            <div class="setpoint-header">
-              <div class="control-label">
-                Spa Temperature
-                <span class="control-sub">Set target temperature (98–104°F)</span>
-              </div>
-              <span class="setpoint-display" id="setpoint-display">102°F</span>
-            </div>
+          <div class="slider-row">
+            <span class="slider-end" aria-hidden="true">98°</span>
             <input type="range" class="pool-slider" id="slider-spa-setpoint"
-              min="98" max="104" step="1" value="102" disabled>
+              min="98" max="104" step="1" value="102" aria-label="Spa target temperature, °F" disabled>
+            <span class="slider-end" aria-hidden="true">104°</span>
           </div>
 
-          <!-- Spa Jets -->
-          <div class="pool-control-row" id="row-spa-jets" style="display:none">
-            <div class="control-label">
-              Spa Jets
-              <span class="control-sub">Air blower / jets</span>
+          <button type="button" class="btn btn-primary" id="heater-start-btn" disabled>Start heating</button>
+          <button type="button" class="btn btn-secondary btn-stop" id="heater-stop-btn" disabled>Stop heating</button>
+          <p class="heat-foot">Turns off by itself when the time is up</p>
+        </div>
+
+        <h2 class="group-label">Controls</h2>
+        <div class="group">
+          <div class="row" id="row-spa-jets" style="display:none">
+            <span class="row-text">
+              <span class="row-title" id="lbl-spa-jets">Spa jets</span>
+              <span class="row-sub">Available while the spa is heating</span>
+            </span>
+            <button type="button" class="pool-toggle ios-switch" id="btn-spa-jets" role="switch" aria-checked="false" aria-labelledby="lbl-spa-jets" data-command="spa_jets" data-state="off" disabled><span class="knob" aria-hidden="true"></span></button>
+          </div>
+          <div class="row">
+            <span class="row-text">
+              <span class="row-title" id="lbl-pool-light">Pool light</span>
+            </span>
+            <button type="button" class="pool-toggle ios-switch" id="btn-pool-light" role="switch" aria-checked="false" aria-labelledby="lbl-pool-light" data-command="pool_light" data-state="off" disabled><span class="knob" aria-hidden="true"></span></button>
+          </div>
+          <div class="row row-stack">
+            <span class="row-sub" id="lbl-light-colors">Light color<span class="swatch-hint"> — turn the light on first</span></span>
+            <div class="light-colors" id="light-colors" role="group" aria-labelledby="lbl-light-colors">
+              <button type="button" class="color-swatch swatch-alpine-white   disabled" data-color="alpine_white"   title="Alpine White"          aria-label="Alpine White"></button>
+              <button type="button" class="color-swatch swatch-sky-blue       disabled" data-color="sky_blue"       title="Sky Blue"              aria-label="Sky Blue"></button>
+              <button type="button" class="color-swatch swatch-cobalt-blue    disabled" data-color="cobalt_blue"    title="Cobalt Blue"           aria-label="Cobalt Blue"></button>
+              <button type="button" class="color-swatch swatch-caribbean-blue disabled" data-color="caribbean_blue" title="Caribbean Blue"        aria-label="Caribbean Blue"></button>
+              <button type="button" class="color-swatch swatch-spring-green   disabled" data-color="spring_green"   title="Spring Green"          aria-label="Spring Green"></button>
+              <button type="button" class="color-swatch swatch-emerald-green  disabled" data-color="emerald_green"  title="Emerald Green"         aria-label="Emerald Green"></button>
+              <button type="button" class="color-swatch swatch-emerald-rose   disabled" data-color="emerald_rose"   title="Emerald Rose"          aria-label="Emerald Rose"></button>
+              <button type="button" class="color-swatch swatch-magenta        disabled" data-color="magenta"        title="Magenta"               aria-label="Magenta"></button>
+              <button type="button" class="color-swatch swatch-violet         disabled" data-color="violet"         title="Violet"                aria-label="Violet"></button>
+              <button type="button" class="color-swatch swatch-slow-splash    disabled" data-color="slow_splash"    title="Slow Color Splash"     aria-label="Slow Color Splash"></button>
+              <button type="button" class="color-swatch swatch-fast-splash    disabled" data-color="fast_splash"    title="Fast Color Splash"     aria-label="Fast Color Splash"></button>
+              <button type="button" class="color-swatch swatch-america        disabled" data-color="america"        title="America The Beautiful" aria-label="America The Beautiful"></button>
+              <button type="button" class="color-swatch swatch-fat-tuesday    disabled" data-color="fat_tuesday"    title="Fat Tuesday"           aria-label="Fat Tuesday"></button>
+              <button type="button" class="color-swatch swatch-disco-tech     disabled" data-color="disco_tech"     title="Disco Tech"            aria-label="Disco Tech"></button>
             </div>
-            <button class="pool-toggle" id="btn-spa-jets" data-command="spa_jets" data-state="off" disabled>Off</button>
           </div>
+        </div>
+        <p class="group-foot">Want the pool heated? It’s $40 a day — <a href="sms:+14075066654">message us</a> and we’ll turn it on.</p>
 
-          <!-- Pool Light -->
-          <div class="pool-control-row">
-            <div class="control-label">
-              Pool Light
-              <span class="control-sub">Main pool light</span>
+        <h2 class="group-label">Status</h2>
+        <div class="group">
+          <div class="row">
+            <span class="row-text"><span class="row-title">Pool pump</span></span>
+            <span class="row-value pool-pump-status" id="pool-pump-status">–</span>
+          </div>
+        </div>
+        <p class="group-foot">Read-only — the pump runs on its own schedule.</p>
+      </section>
+
+      <!-- ── 2. Beach & weather ── -->
+      <section class="pad-section" id="beach" data-label="Beach" aria-labelledby="beach-title">
+        <h1 class="large-title" id="beach-title" tabindex="-1">Beach &amp; weather</h1>
+        <div class="beach-cond-widget" id="beach-cond-widget"></div>
+      </section>
+
+      <!-- ── 3. WiFi & TV ── -->
+      <section class="pad-section" id="wifi" data-label="WiFi &amp; TV" aria-labelledby="wifi-title">
+        <h1 class="large-title" id="wifi-title" tabindex="-1">WiFi &amp; TV</h1>
+
+        <h2 class="group-label">WiFi</h2>
+        <div class="group">
+          <div class="row">
+            <span class="row-text"><span class="row-title">Network</span></span>
+            <span class="row-value" id="pad-wifi-name">NSB Retreat</span>
+          </div>
+          <button type="button" class="row row-button copyable" id="pad-wifi-pass-card">
+            <span class="row-text"><span class="row-title">Password</span></span>
+            <span class="row-value row-value-strong" id="pad-wifi-pass">seashells815!</span>
+            <span class="row-action">Copy</span>
+          </button>
+        </div>
+        <p class="group-foot">Tap the password to copy it.</p>
+
+        <div class="card qr-card">
+          <div id="wifi-qr" class="wifi-qr" aria-hidden="true"></div>
+          <div class="qr-text">
+            <span class="card-title">Scan to connect</span>
+            <span class="qr-sub">Point your phone’s camera at the code to join the WiFi.</span>
+          </div>
+        </div>
+
+        <h2 class="group-label">TV &amp; tablet</h2>
+        <div class="group acc-list">
+          <div class="acc-item">
+            <button type="button" class="acc-trigger" aria-expanded="false">Smart TVs &amp; streaming</button>
+            <div class="acc-body"><div class="acc-inner">
+              <p>Every bedroom and living space has a Smart TV. Netflix, Hulu, YouTube TV, and more are available to download. <strong>Sign in with your own account.</strong> Please sign out before you check out.</p>
+            </div></div>
+          </div>
+          <div class="acc-item">
+            <button type="button" class="acc-trigger" aria-expanded="false">Pool &amp; spa controls (tablet)</button>
+            <div class="acc-body"><div class="acc-inner">
+              <p>The hot tub, bubbles, and pool/spa lights are also controllable from the <strong>tablet mounted on the wall in the kitchen</strong>. Tap <strong>Pool &amp; Spa</strong> in the menu for live controls and full instructions.</p>
+            </div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── 4. Check-in & checkout ── -->
+      <section class="pad-section" id="checkin" data-label="Check-in" aria-labelledby="checkin-title">
+        <h1 class="large-title" id="checkin-title" tabindex="-1">Check-in</h1>
+
+        <div class="info-tiles">
+          <div class="info-tile">
+            <span class="it-label">Check-in</span>
+            <span class="it-value">4:00 PM</span>
+            <span class="it-sub">Door code in your booking app</span>
+          </div>
+          <div class="info-tile">
+            <span class="it-label">Checkout</span>
+            <span class="it-value">10:00 AM</span>
+            <button type="button" class="it-link" data-open-acc="acc-checkout">Checkout steps</button>
+          </div>
+        </div>
+
+        <h2 class="group-label">Arrival</h2>
+        <div class="group acc-list">
+          <div class="acc-item">
+            <button type="button" class="acc-trigger" aria-expanded="false">Door lock &amp; entry</button>
+            <div class="acc-body"><div class="acc-inner">
+              <p>Your key is the <strong>black smart lock</strong> on the front door — no physical key needed.</p>
+              <ul>
+                <li><strong>To unlock:</strong> Press the house icon (bottom left), enter your code, and the door will unlock.</li>
+                <li><strong>To lock:</strong> Press the lock icon (bottom right) when leaving.</li>
+              </ul>
+              <p>Your door code will be sent in the messages section of your <strong>Airbnb or VRBO booking app</strong> prior to arrival.</p>
+            </div></div>
+          </div>
+          <div class="acc-item">
+            <button type="button" class="acc-trigger" aria-expanded="false">Parking</button>
+            <div class="acc-body"><div class="acc-inner">
+              <p>Park in the <strong>right garage spot, driveway, or front yard grass</strong>. Watch for the water meter near the grass area.</p>
+              <p><strong>Street parking is prohibited</strong> and may result in fines or towing.</p>
+            </div></div>
+          </div>
+          <div class="acc-item">
+            <button type="button" class="acc-trigger" aria-expanded="false">Upon arrival</button>
+            <div class="acc-body"><div class="acc-inner">
+              <p>Please <strong>inspect the home</strong> when you arrive and notify us immediately if anything needs attention. Document any pre-existing damage with photos and send via text or booking app.</p>
+            </div></div>
+          </div>
+          <div class="acc-item">
+            <button type="button" class="acc-trigger" aria-expanded="false">How to heat the hot tub</button>
+            <div class="acc-body"><div class="acc-inner">
+              <ol class="steps-list">
+                <li><span class="step-num">1</span><span class="step-body">Touch the tablet screen to wake it, then <strong>slide your finger upward from the bottom</strong> to unlock.</span></li>
+                <li><span class="step-num">2</span><span class="step-body">Tap <strong>"815 NSB Pool System"</strong> to open controls.</span></li>
+                <li><span class="step-num">3</span><span class="step-body">Select the <strong>"OneTouch Scenes"</strong> tab and toggle on <strong>"Spa Mode."</strong></span></li>
+                <li><span class="step-num">4</span><span class="step-body">Allow approximately <strong>30 minutes</strong> to reach <strong>102°F</strong>. Or — use the live controls on the <a href="#pool">Pool &amp; Spa</a> screen.</span></li>
+              </ol>
+              <p class="acc-note"><strong>Important:</strong> Under Devices, "Spa Mode" must be toggled on — not just "Spa Heater."</p>
+            </div></div>
+          </div>
+          <div class="acc-item">
+            <button type="button" class="acc-trigger" aria-expanded="false">Pool sliding door alarm (child safety)</button>
+            <div class="acc-body"><div class="acc-inner">
+              <p>The sliding glass doors to the pool have a legally required audible alarm — a <strong>grey rectangular box</strong> to the left of the door.</p>
+              <ul>
+                <li><strong>To exit:</strong> Press the mute button before opening the door.</li>
+                <li><strong>To re-enter:</strong> Press the small button on the outside of the door frame before opening.</li>
+                <li>The mute lasts <strong>10–15 seconds.</strong></li>
+                <li>If your group is adults only, you may disable the alarm using the black switch on the left side. <strong>Do not disable if children are present.</strong></li>
+              </ul>
+            </div></div>
+          </div>
+        </div>
+
+        <h2 class="group-label">Checkout</h2>
+        <div class="group acc-list">
+          <div class="acc-item" id="acc-checkout">
+            <button type="button" class="acc-trigger" aria-expanded="false">Before you leave</button>
+            <div class="acc-body"><div class="acc-inner">
+              <p>Check-out is at <strong>10:00 AM</strong>. Before you leave, please take care of the following:</p>
+              <ul>
+                <li>Start a load of white linens/towels in the washer</li>
+                <li>Wash pool towels separately from white linens</li>
+                <li>Run the dishwasher</li>
+                <li>Take out all trash and replace bags</li>
+                <li>Remove all personal belongings</li>
+                <li>Return beach gear and bikes to the garage</li>
+                <li>Close and lock all windows and doors</li>
+                <li>Sign out of Smart TVs (Netflix, Hulu, etc.)</li>
+              </ul>
+              <p>Thank you for being a great guest! We hope you had a wonderful stay.</p>
+            </div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── 5. House rules ── -->
+      <section class="pad-section" id="rules" data-label="House rules" aria-labelledby="rules-title">
+        <h1 class="large-title" id="rules-title" tabindex="-1">House rules</h1>
+        <p class="lead">Tap a rule for the details.</p>
+        <div class="group acc-list">
+          <div class="acc-item">
+            <button type="button" class="acc-trigger" aria-expanded="false">Quiet hours outside: 10 PM – 9 AM</button>
+            <div class="acc-body"><div class="acc-inner"><p>Please be mindful of neighbors. Quiet hours apply to outdoor spaces — pool area, patio, and yard.</p></div></div>
+          </div>
+          <div class="acc-item">
+            <button type="button" class="acc-trigger" aria-expanded="false">Max occupancy: 16 guests</button>
+            <div class="acc-body"><div class="acc-inner"><p>The property is permitted for a maximum of 16 guests at any time, including day visitors.</p></div></div>
+          </div>
+          <div class="acc-item">
+            <button type="button" class="acc-trigger" aria-expanded="false">No street parking</button>
+            <div class="acc-body"><div class="acc-inner"><p>Use the driveway, right garage spot, or front yard grass only. Street parking may result in fines or towing.</p></div></div>
+          </div>
+          <div class="acc-item">
+            <button type="button" class="acc-trigger" aria-expanded="false">No glass outside</button>
+            <div class="acc-body"><div class="acc-inner"><p>Broken glass on outdoor surfaces is nearly impossible to fully clear and poses a serious injury risk — especially in and around the pool.</p></div></div>
+          </div>
+          <div class="acc-item">
+            <button type="button" class="acc-trigger" aria-expanded="false">No smoking on the property</button>
+            <div class="acc-body"><div class="acc-inner"><p>If you need to smoke, please step off the property and dispose of cigarette butts responsibly. Thank you for your understanding.</p></div></div>
+          </div>
+          <div class="acc-item">
+            <button type="button" class="acc-trigger" aria-expanded="false">Pets require a $395 fee</button>
+            <div class="acc-body"><div class="acc-inner"><p>Pets must be pre-approved before arrival. Please clean up after your pet at all times.</p></div></div>
+          </div>
+          <div class="acc-item">
+            <button type="button" class="acc-trigger" aria-expanded="false">No parties or events without approval</button>
+            <div class="acc-body"><div class="acc-inner"><p>Parties or events require prior written approval from the host.</p></div></div>
+          </div>
+          <div class="acc-item">
+            <button type="button" class="acc-trigger" aria-expanded="false">No unauthorized overnight guests</button>
+            <div class="acc-body"><div class="acc-inner"><p>Overnight guests must not exceed the booked headcount. No unregistered guests permitted to stay the night.</p></div></div>
+          </div>
+          <div class="acc-item">
+            <button type="button" class="acc-trigger" aria-expanded="false">No open-flame candles indoors</button>
+            <div class="acc-body"><div class="acc-inner"><p>Scented, pillar, tea lights, and similar candles are a fire hazard. Birthday candles are fine. Battery-powered candles are always welcome.</p></div></div>
+          </div>
+          <div class="acc-item">
+            <button type="button" class="acc-trigger" aria-expanded="false">Report any damage immediately</button>
+            <div class="acc-body"><div class="acc-inner"><p>Accidents happen — please notify Antonio right away rather than after checkout. Call or text <a href="tel:+14075066654">(407) 506-6654</a>.</p></div></div>
+          </div>
+          <div class="acc-item">
+            <button type="button" class="acc-trigger" aria-expanded="false">Trash pickup: Monday &amp; Thursday mornings</button>
+            <div class="acc-body"><div class="acc-inner"><p>Please roll bins to the curb by 7 AM and return them the same day.</p></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── 6. Local guide ── -->
+      <section class="pad-section" id="local" data-label="Local guide" aria-labelledby="local-title">
+        <h1 class="large-title" id="local-title" tabindex="-1">Local guide</h1>
+        <div class="chips local-filter-tabs" role="group" aria-label="Filter places">
+          <button type="button" class="filter-btn active" data-filter="eat" aria-pressed="true">Eat</button>
+          <button type="button" class="filter-btn" data-filter="drink" aria-pressed="false">Drink</button>
+          <button type="button" class="filter-btn" data-filter="see" aria-pressed="false">See</button>
+          <button type="button" class="filter-btn" data-filter="do" aria-pressed="false">Do</button>
+          <button type="button" class="filter-btn" data-filter="coffee" aria-pressed="false">Coffee</button>
+          <button type="button" class="filter-btn" data-filter="essentials" aria-pressed="false">Essentials</button>
+          <button type="button" class="filter-btn" data-filter="" aria-pressed="false">All</button>
+        </div>
+
+        <!-- Only Flagler, Smyrna Dunes and Canal Street have photos in /assets/photos;
+             the other places use a category icon instead of an empty image box. -->
+        <div class="local-guide-cards" id="local-guide-cards">
+
+          <article class="place-card" data-category="eat">
+            <span class="place-thumb cat-eat" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3zm0 0v7"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Casual · On the Beach</span>
+              <h3>The Breakers</h3>
+              <p>Beachfront dining with burgers, seafood, and ocean views. Possibly the best burger in Central Florida.</p>
+              <p class="place-address">359 Flagler Ave</p>
             </div>
-            <button class="pool-toggle" id="btn-pool-light" data-command="pool_light" data-state="off" disabled>Off</button>
-          </div>
+          </article>
 
-          <!-- Pool Light Colors -->
-          <div class="pool-control-row" style="flex-direction:column; align-items:flex-start; gap:0.5rem">
-            <div class="control-label">
-              Light Color
-              <span class="control-sub">Tap a color — light must be on</span>
+          <article class="place-card" data-category="eat">
+            <span class="place-thumb cat-eat" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3zm0 0v7"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Casual · Lively</span>
+              <h3>The Garlic</h3>
+              <p>Rustic Italian with lush garden seating, wood-fired pizza, and an extensive wine list.</p>
+              <p class="place-address">604 N Dixie Fwy</p>
             </div>
-            <div class="light-colors" id="light-colors">
-              <button class="color-swatch swatch-alpine-white   disabled" data-color="alpine_white"   title="Alpine White"          aria-label="Alpine White"></button>
-              <button class="color-swatch swatch-sky-blue       disabled" data-color="sky_blue"       title="Sky Blue"              aria-label="Sky Blue"></button>
-              <button class="color-swatch swatch-cobalt-blue    disabled" data-color="cobalt_blue"    title="Cobalt Blue"           aria-label="Cobalt Blue"></button>
-              <button class="color-swatch swatch-caribbean-blue disabled" data-color="caribbean_blue" title="Caribbean Blue"        aria-label="Caribbean Blue"></button>
-              <button class="color-swatch swatch-spring-green   disabled" data-color="spring_green"   title="Spring Green"          aria-label="Spring Green"></button>
-              <button class="color-swatch swatch-emerald-green  disabled" data-color="emerald_green"  title="Emerald Green"         aria-label="Emerald Green"></button>
-              <button class="color-swatch swatch-emerald-rose   disabled" data-color="emerald_rose"   title="Emerald Rose"          aria-label="Emerald Rose"></button>
-              <button class="color-swatch swatch-magenta        disabled" data-color="magenta"        title="Magenta"               aria-label="Magenta"></button>
-              <button class="color-swatch swatch-violet         disabled" data-color="violet"         title="Violet"                aria-label="Violet"></button>
-              <button class="color-swatch swatch-slow-splash    disabled" data-color="slow_splash"    title="Slow Color Splash"     aria-label="Slow Color Splash"></button>
-              <button class="color-swatch swatch-fast-splash    disabled" data-color="fast_splash"    title="Fast Color Splash"     aria-label="Fast Color Splash"></button>
-              <button class="color-swatch swatch-america        disabled" data-color="america"        title="America The Beautiful" aria-label="America The Beautiful"></button>
-              <button class="color-swatch swatch-fat-tuesday    disabled" data-color="fat_tuesday"    title="Fat Tuesday"           aria-label="Fat Tuesday"></button>
-              <button class="color-swatch swatch-disco-tech     disabled" data-color="disco_tech"     title="Disco Tech"            aria-label="Disco Tech"></button>
+          </article>
+
+          <article class="place-card" data-category="eat">
+            <span class="place-thumb cat-eat" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3zm0 0v7"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Casual · Waterfront</span>
+              <h3>Outriggers Tiki Bar &amp; Grille</h3>
+              <p>Waterfront tiki bar with marina views, seafood, and tropical cocktails. Perfect sunset spot.</p>
+              <p class="place-address">2900 N Causeway</p>
             </div>
-          </div>
+          </article>
 
-          <!-- Pool Pump (read-only) -->
-          <div class="pool-control-row">
-            <div class="control-label">
-              Pool Pump
-              <span class="control-sub">Read-only</span>
+          <article class="place-card" data-category="eat">
+            <span class="place-thumb cat-eat" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3zm0 0v7"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Elevated Dining</span>
+              <h3>The Spott</h3>
+              <p>Fresh fish, Black Angus steaks, and a speakeasy bar upstairs. Reserve in advance — highly recommended.</p>
+              <p class="place-address">609 Flagler Ave</p>
             </div>
-            <span class="pool-pump-status" id="pool-pump-status">–</span>
-          </div>
+          </article>
+
+          <article class="place-card" data-category="see">
+            <img class="place-thumb" src="/assets/photos/flagler.jpg" alt="" width="72" height="72" loading="lazy" decoding="async">
+            <div class="place-card-body">
+              <span class="place-tag">Shopping · Beach Access</span>
+              <h3>Flagler Avenue</h3>
+              <p>The heart of NSB — local shops, restaurants, festivals, and direct beach access.</p>
+              <p class="place-address">Flagler Ave, New Smyrna Beach</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="see">
+            <img class="place-thumb" src="/assets/photos/dunes.jpg" alt="" width="72" height="72" loading="lazy" decoding="async">
+            <div class="place-card-body">
+              <span class="place-tag">Nature · Dog Friendly</span>
+              <h3>Smyrna Dunes Park</h3>
+              <p>184-acre park with a boardwalk, nature trails, wildlife observation, and stunning Ponce Inlet views.</p>
+              <p class="place-address">2995 N Peninsula Ave</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="see">
+            <img class="place-thumb" src="/assets/photos/canal.jpg" alt="" width="72" height="72" loading="lazy" decoding="async">
+            <div class="place-card-body">
+              <span class="place-tag">Historic · Culture</span>
+              <h3>Canal Street Historic District</h3>
+              <p>Across the causeway — art galleries, local eateries, historic architecture, and community events.</p>
+              <p class="place-address">Canal St, New Smyrna Beach</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="drink">
+            <span class="place-thumb cat-drink" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 22h8M12 15v7M12 15a5 5 0 0 0 5-5c0-2-.5-4-2-8H9c-1.5 4-2 6-2 8a5 5 0 0 0 5 5zM7.3 8h9.4"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Bar · Nightlife</span>
+              <h3>Flagler Tavern</h3>
+              <p>Known for its vibrant nightlife, extensive drink menu, and live entertainment.</p>
+              <p class="place-address">208 Flagler Ave</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="drink">
+            <span class="place-thumb cat-drink" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 22h8M12 15v7M12 15a5 5 0 0 0 5-5c0-2-.5-4-2-8H9c-1.5 4-2 6-2 8a5 5 0 0 0 5 5zM7.3 8h9.4"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Sports Bar · Casual</span>
+              <h3>Traders Sports Bar</h3>
+              <p>A lively sports bar with a wide selection of beers, cocktails, and pub food.</p>
+              <p class="place-address">115 Canal St</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="drink">
+            <span class="place-thumb cat-drink" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 22h8M12 15v7M12 15a5 5 0 0 0 5-5c0-2-.5-4-2-8H9c-1.5 4-2 6-2 8a5 5 0 0 0 5 5zM7.3 8h9.4"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Italian · Martini Bar</span>
+              <h3>Ciao Bella Italian Restaurant</h3>
+              <p>This Italian restaurant has an extensive martini and wine selection.</p>
+              <p class="place-address">301 Canal St</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="drink">
+            <span class="place-thumb cat-drink" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 22h8M12 15v7M12 15a5 5 0 0 0 5-5c0-2-.5-4-2-8H9c-1.5 4-2 6-2 8a5 5 0 0 0 5 5zM7.3 8h9.4"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Beachfront Bar · Live Music</span>
+              <h3>Toni &amp; Joe's Patio</h3>
+              <p>This beachfront bar offers a lively atmosphere with live music and a diverse selection of drinks.</p>
+              <p class="place-address">301 S Atlantic Ave</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="do">
+            <span class="place-thumb cat-do" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Water Sport · All Levels</span>
+              <h3>Surf Lessons</h3>
+              <p>NSB is one of Florida's best surf spots. Local schools offer beginner-friendly lessons right on the beach.</p>
+              <p class="place-address">Various locations on the beach</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="do">
+            <img class="place-thumb" src="/assets/photos/dunes.jpg" alt="" width="72" height="72" loading="lazy" decoding="async">
+            <div class="place-card-body">
+              <span class="place-tag">Nature · Active</span>
+              <h3>Smyrna Dunes Park</h3>
+              <p>Walk or bike the 1.5-mile boardwalk through dunes, maritime hammock, and around Ponce Inlet. Dog-friendly.</p>
+              <p class="place-address">2995 N Peninsula Ave</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="do">
+            <span class="place-thumb cat-do" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Water Sport · Rental</span>
+              <h3>Kayaking &amp; Paddleboarding</h3>
+              <p>Rent kayaks or SUPs from several local outfitters and explore the Indian River Lagoon or inshore waterways.</p>
+              <p class="place-address">Various Intracoastal locations</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="coffee">
+            <span class="place-thumb cat-coffee" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 1 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4zM6 2v2M10 2v2M14 2v2"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Café · Outdoor · Beachy</span>
+              <h3>Luma</h3>
+              <p>Beautiful outdoor, beachy, bohemian vibe with coffee, teas, juices, food, and even beers &amp; wines. A must-visit to relax and unwind.</p>
+              <p class="place-address">309 Flagler Ave</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="coffee">
+            <span class="place-thumb cat-coffee" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 1 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4zM6 2v2M10 2v2M14 2v2"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Artisanal Coffee · Outdoor Dining</span>
+              <h3>Third Wave Café</h3>
+              <p>Artisanal coffee and an extensive wine selection in a cozy atmosphere, attached to a restaurant with exceptional food and a beautiful outdoor venue.</p>
+              <p class="place-address">114 Canal St</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="coffee">
+            <span class="place-thumb cat-coffee" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 1 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4zM6 2v2M10 2v2M14 2v2"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Coffee Roaster · Specialty</span>
+              <h3>Island Roasters Coffee Co.</h3>
+              <p>Freshly roasted coffee beans and specialty drinks in a relaxed setting. Their beans are available at many restaurants and cafés in the area.</p>
+              <p class="place-address">319 Flagler Ave</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="coffee">
+            <span class="place-thumb cat-coffee" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 1 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4zM6 2v2M10 2v2M14 2v2"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Café · Bakery</span>
+              <h3>The Bakers Table</h3>
+              <p>A café and bakery known for freshly baked goods and excellent coffee. A bit further away but worth the trip.</p>
+              <p class="place-address">761 E Third Ave, New Smyrna Beach</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="coffee">
+            <span class="place-thumb cat-coffee" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 1 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4zM6 2v2M10 2v2M14 2v2"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Gallery · Café · Canal Street</span>
+              <h3>The Hub on Canal</h3>
+              <p>A community-focused art gallery and coffee shop offering artisanal coffee across the causeway in the historic Canal Street area.</p>
+              <p class="place-address">132 Canal St</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="coffee">
+            <span class="place-thumb cat-coffee" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 1 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4zM6 2v2M10 2v2M14 2v2"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Café · Local Favorite</span>
+              <h3>Wake Up Café</h3>
+              <p>A local favorite known for its cozy atmosphere and superb coffee selection, including specialty brews and espresso drinks.</p>
+              <p class="place-address">Canal St, New Smyrna Beach</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="essentials">
+            <span class="place-thumb cat-essentials" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Grocery · 1.2 mi</span>
+              <h3>Publix Super Market</h3>
+              <p>Full grocery, fresh seafood, bakery, and pharmacy.</p>
+              <p class="place-address">1021 N Dixie Fwy</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="essentials">
+            <span class="place-thumb cat-essentials" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Pharmacy · 0.8 mi</span>
+              <h3>Walgreens</h3>
+              <p>Pharmacy, OTC meds, snacks, and late hours.</p>
+              <p class="place-address">1703 S Dixie Fwy</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="essentials">
+            <span class="place-thumb cat-essentials" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Pharmacy · 1.5 mi</span>
+              <h3>CVS Pharmacy</h3>
+              <p>Pharmacy and health essentials.</p>
+              <p class="place-address">1401 N Dixie Fwy</p>
+            </div>
+          </article>
+
+          <article class="place-card" data-category="essentials">
+            <span class="place-thumb cat-essentials" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"/></svg></span>
+            <div class="place-card-body">
+              <span class="place-tag">Grocery · 5 mi</span>
+              <h3>Walmart Supercenter</h3>
+              <p>Groceries, household goods, beach gear, and more.</p>
+              <p class="place-address">2700 S Ridgewood Ave, Edgewater</p>
+            </div>
+          </article>
 
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- ── 2. Beach Conditions ── -->
-    <section class="pad-section" id="beach">
-      <h2 class="pad-section-title">Current Beach Conditions</h2>
-      <div class="beach-cond-widget" id="beach-cond-widget"></div>
-    </section>
+      <!-- ── 7. Emergency & safety ── -->
+      <section class="pad-section" id="emergency" data-label="Emergency" aria-labelledby="emergency-title">
+        <h1 class="large-title" id="emergency-title" tabindex="-1">Emergency</h1>
+        <p class="lead">Reference numbers and locations for emergencies. Tap a number to call.</p>
 
-    <!-- ── 3. WiFi & Tech ── -->
-    <section class="pad-section" id="wifi">
-      <h2 class="pad-section-title">WiFi &amp; Tech</h2>
-
-      <div class="info-grid">
-        <div class="info-card">
-          <span class="info-label">WiFi Network</span>
-          <span class="info-value" id="pad-wifi-name">NSB Retreat</span>
-        </div>
-        <div class="info-card copyable" id="pad-wifi-pass-card">
-          <span class="info-label">WiFi Password</span>
-          <span class="info-value" id="pad-wifi-pass">seashells815!</span>
-          <span class="info-hint">Tap to copy</span>
-        </div>
-      </div>
-
-      <div class="wifi-qr-wrap">
-        <div id="wifi-qr"></div>
-        <p class="wifi-qr-label">Scan to connect</p>
-      </div>
-
-      <div class="acc-list">
-        <div class="acc-item">
-          <button class="acc-trigger">Smart TVs &amp; Streaming</button>
-          <div class="acc-body">
-            <p>Every bedroom and living space has a Smart TV. Netflix, Hulu, YouTube TV, and more are available to download. <strong>Sign in with your own account.</strong> Please sign out before you check out.</p>
-          </div>
-        </div>
-        <div class="acc-item">
-          <button class="acc-trigger">Pool &amp; Spa Controls (Tablet)</button>
-          <div class="acc-body">
-            <p>The hot tub, bubbles, and pool/spa lights are also controllable from the <strong>tablet mounted on the wall in the kitchen</strong>. Tap <strong>Pool &amp; Spa</strong> in the menu for live controls and full instructions.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ── 4. Check-In ── -->
-    <section class="pad-section" id="checkin">
-      <h2 class="pad-section-title">Check-In</h2>
-
-      <div class="info-grid">
-        <div class="info-card">
-          <span class="info-label">Check-In</span>
-          <span class="info-value">4:00 PM</span>
-          <span class="info-hint">Code in your booking app</span>
-        </div>
-        <div class="info-card">
-          <span class="info-label">Check-Out</span>
-          <span class="info-value">10:00 AM</span>
-          <span class="info-hint">See checkout instructions</span>
-        </div>
-      </div>
-
-      <div class="acc-list">
-        <div class="acc-item">
-          <button class="acc-trigger">Door Lock &amp; Entry</button>
-          <div class="acc-body">
-            <p>Your key is the <strong>black smart lock</strong> on the front door — no physical key needed.</p>
-            <ul style="margin-top:0.75rem">
-              <li><strong>To unlock:</strong> Press the house icon (bottom left), enter your code, and the door will unlock.</li>
-              <li><strong>To lock:</strong> Press the lock icon (bottom right) when leaving.</li>
-            </ul>
-            <p style="margin-top:0.75rem">Your door code will be sent in the messages section of your <strong>Airbnb or VRBO booking app</strong> prior to arrival.</p>
-          </div>
-        </div>
-        <div class="acc-item">
-          <button class="acc-trigger">Parking</button>
-          <div class="acc-body">
-            <p>Park in the <strong>right garage spot, driveway, or front yard grass</strong>. Watch for the water meter near the grass area.</p>
-            <p style="margin-top:0.75rem"><strong>Street parking is prohibited</strong> and may result in fines or towing.</p>
-          </div>
-        </div>
-        <div class="acc-item">
-          <button class="acc-trigger">Upon Arrival</button>
-          <div class="acc-body">
-            <p>Please <strong>inspect the home</strong> when you arrive and notify us immediately if anything needs attention. Document any pre-existing damage with photos and send via text or booking app.</p>
-          </div>
-        </div>
-        <div class="acc-item">
-          <button class="acc-trigger">How to Heat the Hot Tub</button>
-          <div class="acc-body">
-            <ol class="steps-list">
-              <li><span class="step-num">1</span><div class="step-body">Touch the tablet screen to wake it, then <strong>slide your finger upward from the bottom</strong> to unlock.</div></li>
-              <li><span class="step-num">2</span><div class="step-body">Tap <strong>"815 NSB Pool System"</strong> to open controls.</div></li>
-              <li><span class="step-num">3</span><div class="step-body">Select the <strong>"OneTouch Scenes"</strong> tab and toggle on <strong>"Spa Mode."</strong></div></li>
-              <li><span class="step-num">4</span><div class="step-body">Allow approximately <strong>30 minutes</strong> to reach <strong>102°F</strong>. Or — use the live controls on the Pool &amp; Spa tab.</div></li>
-            </ol>
-            <p style="margin-top:0.875rem; font-size:0.875rem"><strong>Important:</strong> Under Devices, "Spa Mode" must be toggled on — not just "Spa Heater."</p>
-          </div>
-        </div>
-        <div class="acc-item">
-          <button class="acc-trigger">Pool Sliding Door Alarm (Child Safety)</button>
-          <div class="acc-body">
-            <p>The sliding glass doors to the pool have a legally required audible alarm — a <strong>grey rectangular box</strong> to the left of the door.</p>
-            <ul style="margin-top:0.75rem">
-              <li><strong>To exit:</strong> Press the mute button before opening the door.</li>
-              <li><strong>To re-enter:</strong> Press the small button on the outside of the door frame before opening.</li>
-              <li>The mute lasts <strong>10–15 seconds.</strong></li>
-              <li>If your group is adults only, you may disable the alarm using the black switch on the left side. <strong>Do not disable if children are present.</strong></li>
-            </ul>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ── 5. House Rules ── -->
-    <section class="pad-section" id="rules">
-      <h2 class="pad-section-title">House Rules</h2>
-      <div class="acc-list">
-        <div class="acc-item">
-          <button class="acc-trigger">Quiet hours outside: 10 PM – 9 AM</button>
-          <div class="acc-body">
-            <p>Please be mindful of neighbors. Quiet hours apply to outdoor spaces — pool area, patio, and yard.</p>
-          </div>
-        </div>
-        <div class="acc-item">
-          <button class="acc-trigger">Max occupancy: 16 guests</button>
-          <div class="acc-body">
-            <p>The property is permitted for a maximum of 16 guests at any time, including day visitors.</p>
-          </div>
-        </div>
-        <div class="acc-item">
-          <button class="acc-trigger">No street parking</button>
-          <div class="acc-body">
-            <p>Use the driveway, right garage spot, or front yard grass only. Street parking may result in fines or towing.</p>
-          </div>
-        </div>
-        <div class="acc-item">
-          <button class="acc-trigger">No glass outside</button>
-          <div class="acc-body">
-            <p>Broken glass on outdoor surfaces is nearly impossible to fully clear and poses a serious injury risk — especially in and around the pool.</p>
-          </div>
-        </div>
-        <div class="acc-item">
-          <button class="acc-trigger">No smoking on the property</button>
-          <div class="acc-body">
-            <p>If you need to smoke, please step off the property and dispose of cigarette butts responsibly. Thank you for your understanding.</p>
-          </div>
-        </div>
-        <div class="acc-item">
-          <button class="acc-trigger">Pets require a $395 fee</button>
-          <div class="acc-body">
-            <p>Pets must be pre-approved before arrival. Please clean up after your pet at all times.</p>
-          </div>
-        </div>
-        <div class="acc-item">
-          <button class="acc-trigger">No parties or events without approval</button>
-          <div class="acc-body">
-            <p>Parties or events require prior written approval from the host.</p>
-          </div>
-        </div>
-        <div class="acc-item">
-          <button class="acc-trigger">No unauthorized overnight guests</button>
-          <div class="acc-body">
-            <p>Overnight guests must not exceed the booked headcount. No unregistered guests permitted to stay the night.</p>
-          </div>
-        </div>
-        <div class="acc-item">
-          <button class="acc-trigger">No open-flame candles indoors</button>
-          <div class="acc-body">
-            <p>Scented, pillar, tea lights, and similar candles are a fire hazard. Birthday candles are fine. Battery-powered candles are always welcome.</p>
-          </div>
-        </div>
-        <div class="acc-item">
-          <button class="acc-trigger">Report any damage immediately</button>
-          <div class="acc-body">
-            <p>Accidents happen — please notify Antonio right away rather than after checkout. Call or text (407) 506-6654.</p>
-          </div>
-        </div>
-        <div class="acc-item">
-          <button class="acc-trigger">Trash pickup: Monday &amp; Thursday mornings</button>
-          <div class="acc-body">
-            <p>Please roll bins to the curb by 7 AM and return them the same day.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ── 6. Local Guide ── -->
-    <section class="pad-section" id="local">
-      <h2 class="pad-section-title">Local Guide</h2>
-      <div class="local-filter-tabs">
-        <button class="filter-btn active" data-filter="eat">Eat</button>
-        <button class="filter-btn" data-filter="drink">Drink</button>
-        <button class="filter-btn" data-filter="see">See</button>
-        <button class="filter-btn" data-filter="do">Do</button>
-        <button class="filter-btn" data-filter="coffee">Coffee</button>
-        <button class="filter-btn" data-filter="essentials">Essentials</button>
-        <button class="filter-btn" data-filter="">All</button>
-      </div>
-
-      <div class="local-guide-cards" id="local-guide-cards">
-
-        <div class="place-card" data-category="eat">
-          <img src="../assets/photos/local-breakers.jpg" alt="The Breakers" loading="lazy" onerror="this.style.display='none'">
-          <div class="place-card-body">
-            <span class="place-tag">Casual · On the Beach</span>
-            <h3>The Breakers</h3>
-            <p>Beachfront dining with burgers, seafood, and ocean views. Possibly the best burger in Central Florida.</p>
-            <p class="place-address">359 Flagler Ave</p>
-          </div>
+        <h2 class="group-label">Call</h2>
+        <div class="group">
+          <a class="row row-link row-urgent" href="tel:911">
+            <span class="icon-tile icon-red"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg></span>
+            <span class="row-text"><span class="row-title">911</span><span class="row-sub">Fire / Police / Medical</span></span>
+            <span class="row-value row-call">Call</span>
+          </a>
+          <a class="row row-link" href="tel:+14075066654">
+            <span class="icon-tile icon-green"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span>
+            <span class="row-text"><span class="row-title">Antonio (Host)</span><span class="row-sub">Call or text</span></span>
+            <span class="row-value row-call">(407) 506-6654</span>
+          </a>
+          <a class="row row-link" href="sms:+14075066654">
+            <span class="icon-tile icon-green"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.6-.8L3 21l1.9-5.1A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4z"/></svg></span>
+            <span class="row-text"><span class="row-title">Text Antonio</span><span class="row-sub">Opens Messages</span></span>
+            <svg class="chev" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg>
+          </a>
+          <a class="row row-link" href="tel:+18002221222">
+            <span class="icon-tile icon-plum"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2v7.5L4.5 19A2 2 0 0 0 6.2 22h11.6a2 2 0 0 0 1.7-3L14 9.5V2M8.5 2h7M7 16h10"/></svg></span>
+            <span class="row-text"><span class="row-title">Poison Control</span><span class="row-sub">24/7</span></span>
+            <span class="row-value row-call">(800) 222-1222</span>
+          </a>
+          <a class="row row-link" href="tel:+13867365999">
+            <span class="icon-tile icon-blue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+            <span class="row-text"><span class="row-title">Volusia County Sheriff</span><span class="row-sub">Non-emergency</span></span>
+            <span class="row-value row-call">(386) 736-5999</span>
+          </a>
         </div>
 
-        <div class="place-card" data-category="eat">
-          <img src="../assets/photos/local-garlic.jpg" alt="The Garlic" loading="lazy" onerror="this.style.display='none'">
-          <div class="place-card-body">
-            <span class="place-tag">Casual · Lively</span>
-            <h3>The Garlic</h3>
-            <p>Rustic Italian with lush garden seating, wood-fired pizza, and an extensive wine list.</p>
-            <p class="place-address">604 N Dixie Fwy</p>
+        <h2 class="group-label">Medical care nearby</h2>
+        <div class="group">
+          <div class="row">
+            <span class="icon-tile icon-red"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></span>
+            <span class="row-text"><span class="row-title">AdventHealth ER</span><span class="row-sub">~3.5 miles · 401 Palmetto St</span></span>
           </div>
-        </div>
-
-        <div class="place-card" data-category="eat">
-          <img src="../assets/photos/local-outriggers.jpg" alt="Outriggers" loading="lazy" onerror="this.style.display='none'">
-          <div class="place-card-body">
-            <span class="place-tag">Casual · Waterfront</span>
-            <h3>Outriggers Tiki Bar &amp; Grille</h3>
-            <p>Waterfront tiki bar with marina views, seafood, and tropical cocktails. Perfect sunset spot.</p>
-            <p class="place-address">2900 N Causeway</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="eat">
-          <img src="../assets/photos/local-spott.jpg" alt="The Spott" loading="lazy" onerror="this.style.display='none'">
-          <div class="place-card-body">
-            <span class="place-tag">Elevated Dining</span>
-            <h3>The Spott</h3>
-            <p>Fresh fish, Black Angus steaks, and a speakeasy bar upstairs. Reserve in advance — highly recommended.</p>
-            <p class="place-address">609 Flagler Ave</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="see">
-          <img src="../assets/photos/flagler.jpg" alt="Flagler Avenue" loading="lazy">
-          <div class="place-card-body">
-            <span class="place-tag">Shopping · Beach Access</span>
-            <h3>Flagler Avenue</h3>
-            <p>The heart of NSB — local shops, restaurants, festivals, and direct beach access.</p>
-            <p class="place-address">Flagler Ave, New Smyrna Beach</p>
+          <div class="row">
+            <span class="icon-tile icon-blue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></span>
+            <span class="row-text"><span class="row-title">Urgent Care NSB</span><span class="row-sub">~3 miles · Primecare Medical</span></span>
           </div>
         </div>
 
-        <div class="place-card" data-category="see">
-          <img src="../assets/photos/dunes.jpg" alt="Smyrna Dunes Park" loading="lazy">
-          <div class="place-card-body">
-            <span class="place-tag">Nature · Dog Friendly</span>
-            <h3>Smyrna Dunes Park</h3>
-            <p>184-acre park with a boardwalk, nature trails, wildlife observation, and stunning Ponce Inlet views.</p>
-            <p class="place-address">2995 N Peninsula Ave</p>
+        <h2 class="group-label">In the house</h2>
+        <div class="group">
+          <div class="row">
+            <span class="icon-tile icon-gold"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></span>
+            <span class="row-text"><span class="row-title">Circuit breaker</span><span class="row-sub">Garage — left wall</span></span>
+          </div>
+          <div class="row">
+            <span class="icon-tile icon-blue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.7l5.7 5.6a8 8 0 1 1-11.4 0z"/></svg></span>
+            <span class="row-text"><span class="row-title">Water main shutoff</span><span class="row-sub">Right side of home — lever near corner of porch by palm tree</span></span>
           </div>
         </div>
+      </section>
 
-        <div class="place-card" data-category="see">
-          <img src="../assets/photos/canal.jpg" alt="Canal Street" loading="lazy">
-          <div class="place-card-body">
-            <span class="place-tag">Historic · Culture</span>
-            <h3>Canal Street Historic District</h3>
-            <p>Across the causeway — art galleries, local eateries, historic architecture, and community events.</p>
-            <p class="place-address">Canal St, New Smyrna Beach</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="drink">
-          <img src="../assets/photos/local-flagler-tavern.jpg" alt="Flagler Tavern" loading="lazy" onerror="this.style.display='none'">
-          <div class="place-card-body">
-            <span class="place-tag">Bar · Nightlife</span>
-            <h3>Flagler Tavern</h3>
-            <p>Known for its vibrant nightlife, extensive drink menu, and live entertainment.</p>
-            <p class="place-address">208 Flagler Ave</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="drink">
-          <img src="../assets/photos/local-traders.jpg" alt="Traders Sports Bar" loading="lazy" onerror="this.style.display='none'">
-          <div class="place-card-body">
-            <span class="place-tag">Sports Bar · Casual</span>
-            <h3>Traders Sports Bar</h3>
-            <p>A lively sports bar with a wide selection of beers, cocktails, and pub food.</p>
-            <p class="place-address">115 Canal St</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="drink">
-          <img src="../assets/photos/local-ciao-bella.jpg" alt="Ciao Bella" loading="lazy" onerror="this.style.display='none'">
-          <div class="place-card-body">
-            <span class="place-tag">Italian · Martini Bar</span>
-            <h3>Ciao Bella Italian Restaurant</h3>
-            <p>This Italian restaurant has an extensive martini and wine selection.</p>
-            <p class="place-address">301 Canal St</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="drink">
-          <img src="../assets/photos/local-toni-joes.jpg" alt="Toni &amp; Joe's Patio" loading="lazy" onerror="this.style.display='none'">
-          <div class="place-card-body">
-            <span class="place-tag">Beachfront Bar · Live Music</span>
-            <h3>Toni &amp; Joe's Patio</h3>
-            <p>This beachfront bar offers a lively atmosphere with live music and a diverse selection of drinks.</p>
-            <p class="place-address">301 S Atlantic Ave</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="do">
-          <img src="../assets/photos/local-surfing.jpg" alt="Surf Lessons" loading="lazy" onerror="this.style.display='none'">
-          <div class="place-card-body">
-            <span class="place-tag">Water Sport · All Levels</span>
-            <h3>Surf Lessons</h3>
-            <p>NSB is one of Florida's best surf spots. Local schools offer beginner-friendly lessons right on the beach.</p>
-            <p class="place-address">Various locations on the beach</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="do">
-          <img src="../assets/photos/dunes.jpg" alt="Smyrna Dunes Park" loading="lazy">
-          <div class="place-card-body">
-            <span class="place-tag">Nature · Active</span>
-            <h3>Smyrna Dunes Park</h3>
-            <p>Walk or bike the 1.5-mile boardwalk through dunes, maritime hammock, and around Ponce Inlet. Dog-friendly.</p>
-            <p class="place-address">2995 N Peninsula Ave</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="do">
-          <img src="../assets/photos/local-kayak.jpg" alt="Kayaking &amp; Paddleboard" loading="lazy" onerror="this.style.display='none'">
-          <div class="place-card-body">
-            <span class="place-tag">Water Sport · Rental</span>
-            <h3>Kayaking &amp; Paddleboarding</h3>
-            <p>Rent kayaks or SUPs from several local outfitters and explore the Indian River Lagoon or inshore waterways.</p>
-            <p class="place-address">Various Intracoastal locations</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="coffee">
-          <img src="../assets/photos/local-luma.jpg" alt="Luma" loading="lazy" onerror="this.style.display='none'">
-          <div class="place-card-body">
-            <span class="place-tag">Café · Outdoor · Beachy</span>
-            <h3>Luma</h3>
-            <p>Beautiful outdoor, beachy, bohemian vibe with coffee, teas, juices, food, and even beers &amp; wines. A must-visit to relax and unwind.</p>
-            <p class="place-address">309 Flagler Ave</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="coffee">
-          <img src="../assets/photos/local-third-wave.jpg" alt="Third Wave Café" loading="lazy" onerror="this.style.display='none'">
-          <div class="place-card-body">
-            <span class="place-tag">Artisanal Coffee · Outdoor Dining</span>
-            <h3>Third Wave Café</h3>
-            <p>Artisanal coffee and an extensive wine selection in a cozy atmosphere, attached to a restaurant with exceptional food and a beautiful outdoor venue.</p>
-            <p class="place-address">114 Canal St</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="coffee">
-          <img src="../assets/photos/local-island-roasters.jpg" alt="Island Roasters Coffee Co." loading="lazy" onerror="this.style.display='none'">
-          <div class="place-card-body">
-            <span class="place-tag">Coffee Roaster · Specialty</span>
-            <h3>Island Roasters Coffee Co.</h3>
-            <p>Freshly roasted coffee beans and specialty drinks in a relaxed setting. Their beans are available at many restaurants and cafés in the area.</p>
-            <p class="place-address">319 Flagler Ave</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="coffee">
-          <img src="../assets/photos/local-bakers-table.jpg" alt="The Bakers Table" loading="lazy" onerror="this.style.display='none'">
-          <div class="place-card-body">
-            <span class="place-tag">Café · Bakery</span>
-            <h3>The Bakers Table</h3>
-            <p>A café and bakery known for freshly baked goods and excellent coffee. A bit further away but worth the trip.</p>
-            <p class="place-address">761 E Third Ave, New Smyrna Beach</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="coffee">
-          <img src="../assets/photos/local-hub-canal.jpg" alt="The Hub on Canal" loading="lazy" onerror="this.style.display='none'">
-          <div class="place-card-body">
-            <span class="place-tag">Gallery · Café · Canal Street</span>
-            <h3>The Hub on Canal</h3>
-            <p>A community-focused art gallery and coffee shop offering artisanal coffee across the causeway in the historic Canal Street area.</p>
-            <p class="place-address">132 Canal St</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="coffee">
-          <img src="../assets/photos/local-wake-up.jpg" alt="Wake Up Café" loading="lazy" onerror="this.style.display='none'">
-          <div class="place-card-body">
-            <span class="place-tag">Café · Local Favorite</span>
-            <h3>Wake Up Café</h3>
-            <p>A local favorite known for its cozy atmosphere and superb coffee selection, including specialty brews and espresso drinks.</p>
-            <p class="place-address">Canal St, New Smyrna Beach</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="essentials">
-          <div class="place-card-body">
-            <span class="place-tag">Grocery · 1.2 mi</span>
-            <h3>Publix Super Market</h3>
-            <p>Full grocery, fresh seafood, bakery, and pharmacy.</p>
-            <p class="place-address">1021 N Dixie Fwy</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="essentials">
-          <div class="place-card-body">
-            <span class="place-tag">Pharmacy · 0.8 mi</span>
-            <h3>Walgreens</h3>
-            <p>Pharmacy, OTC meds, snacks, and late hours.</p>
-            <p class="place-address">1703 S Dixie Fwy</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="essentials">
-          <div class="place-card-body">
-            <span class="place-tag">Pharmacy · 1.5 mi</span>
-            <h3>CVS Pharmacy</h3>
-            <p>Pharmacy and health essentials.</p>
-            <p class="place-address">1401 N Dixie Fwy</p>
-          </div>
-        </div>
-
-        <div class="place-card" data-category="essentials">
-          <div class="place-card-body">
-            <span class="place-tag">Grocery · 5 mi</span>
-            <h3>Walmart Supercenter</h3>
-            <p>Groceries, household goods, beach gear, and more.</p>
-            <p class="place-address">2700 S Ridgewood Ave, Edgewater</p>
-          </div>
-        </div>
-
-      </div>
-    </section>
-
-    <!-- ── 7. Emergency ── -->
-    <section class="pad-section" id="emergency">
-      <h2 class="pad-section-title">Emergency &amp; Safety</h2>
-      <p style="color:var(--charcoal-light,#666); font-size:0.9rem; margin:0 0 1.25rem">Reference numbers and locations for emergencies.</p>
-      <div class="emg-grid">
-
-        <div class="emg-card emg-card-red">
-          <span class="emg-number">911</span>
-          <span class="emg-label">Fire / Police / Medical</span>
-        </div>
-
-        <div class="emg-card">
-          <span class="emg-number">(800) 222-1222</span>
-          <span class="emg-label">Poison Control — 24/7</span>
-        </div>
-
-        <div class="emg-card">
-          <span class="emg-number emg-number-sm">AdventHealth ER</span>
-          <span class="emg-label">~3.5 miles · 401 Palmetto St</span>
-        </div>
-
-        <div class="emg-card">
-          <span class="emg-number emg-number-sm">Urgent Care NSB</span>
-          <span class="emg-label">~3 miles · Primecare Medical</span>
-        </div>
-
-        <div class="emg-card">
-          <span class="emg-number emg-number-sm">(386) 736-5999</span>
-          <span class="emg-label">Volusia County Sheriff — non-emergency</span>
-        </div>
-
-        <div class="emg-card">
-          <span class="emg-number">(407) 506-6654</span>
-          <span class="emg-label">Antonio (Host) — call or text</span>
-        </div>
-
-        <div class="emg-card emg-card-util">
-          <span class="emg-number emg-number-sm">Circuit Breaker</span>
-          <span class="emg-label">Garage — left wall</span>
-        </div>
-
-        <div class="emg-card emg-card-util">
-          <span class="emg-number emg-number-sm">Water Main Shutoff</span>
-          <span class="emg-label">Right side of home — lever near corner of porch by palm tree</span>
-        </div>
-
-      </div>
-    </section>
-
-  </main>
-
-  <footer class="nsbc-footer"><a href="/privacy">Privacy notice</a><button type="button" class="nsbc-prefs" data-cookie-prefs>Cookie preferences</button></footer>
+      <footer class="nsbc-footer"><a href="/privacy">Privacy notice</a><button type="button" class="nsbc-prefs" data-cookie-prefs>Cookie preferences</button></footer>
+    </main>
+  </div>
 
   <!-- Toasts -->
-  <div class="pool-toast" id="pool-toast"></div>
-  <div class="copy-toast" id="copy-toast">Copied!</div>
+  <div class="pool-toast" id="pool-toast" role="status" aria-live="polite"></div>
+  <div class="copy-toast" id="copy-toast" role="status" aria-live="polite">Copied!</div>
 
   <script src="/js/consent.js"></script>
   <script src="/js/config.js"></script>
   <script src="/pad/js/pad.js"></script>
+  <script src="/pad/js/pad-shell.js"></script>
   <script src="/guide/js/beach-conditions.js"></script>
   <script src="/vendor/qrcodejs-1.0.0.min.js"></script>
   <script>
@@ -662,10 +736,10 @@
       var wifiStr = 'WIFI:T:WPA;S:' + ssid + ';P:' + pass + ';;';
       new QRCode(qrEl, {
         text: wifiStr,
-        width: 160,
-        height: 160,
+        width: 148,
+        height: 148,
         colorDark: '#2d2926',
-        colorLight: '#f9ece8'
+        colorLight: '#ffffff'
       });
     })();
   </script>
