@@ -38,8 +38,12 @@
 
   btns.forEach(function(btn) {
     btn.addEventListener('click', function() {
-      btns.forEach(function(b) { b.classList.remove('active'); });
+      btns.forEach(function(b) {
+        b.classList.remove('active');
+        if (b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', 'false');
+      });
       btn.classList.add('active');
+      if (btn.hasAttribute('aria-pressed')) btn.setAttribute('aria-pressed', 'true');
       applyFilter(btn.dataset.filter);
     });
   });
@@ -56,11 +60,15 @@
       var isOpen = body.classList.contains('open');
 
       document.querySelectorAll('.acc-body').forEach(function(b)    { b.classList.remove('open'); });
-      document.querySelectorAll('.acc-trigger').forEach(function(t) { t.classList.remove('open'); });
+      document.querySelectorAll('.acc-trigger').forEach(function(t) {
+        t.classList.remove('open');
+        if (t.hasAttribute('aria-expanded')) t.setAttribute('aria-expanded', 'false');
+      });
 
       if (!isOpen) {
         body.classList.add('open');
         trigger.classList.add('open');
+        if (trigger.hasAttribute('aria-expanded')) trigger.setAttribute('aria-expanded', 'true');
       }
     });
   });
@@ -71,6 +79,7 @@
   var sections = Array.from(document.querySelectorAll('.pad-section[id]'));
   var links    = document.querySelectorAll('.pad-tab');
   var tabs     = document.getElementById('pad-tabs');
+  if (!links.length) return;   // the /pad page routes one section at a time (pad-shell.js)
 
   function update() {
     var current = sections[0] ? sections[0].id : '';
@@ -117,6 +126,49 @@
   var setpointDisp = document.getElementById('setpoint-display');
   var colorSwatches = document.querySelectorAll('.color-swatch');
 
+  // Optional elements — present on /pad, absent on guest.html
+  var heaterStart  = document.getElementById('heater-start-btn');
+  var heatCard     = document.getElementById('heat-card');
+  var poolTempSub  = document.getElementById('pool-temp-sub');
+  var spaTempSub   = document.getElementById('spa-temp-sub');
+  // With a Start button the duration buttons only pick a duration; nothing is
+  // sent until Start is tapped. Without one (guest.html) a duration tap starts.
+  var selectedHours = 2;
+  var OFF_HINT = heaterStart ? 'Choose how long, then tap Start' : 'Select a duration to start';
+
+  function tempHTML(el, val) {
+    return val + '<span class="temp-unit">' + ((el && el.dataset.unit) || '°F') + '</span>';
+  }
+
+  function setSwatchesEnabled(on) {
+    colorSwatches.forEach(function(sw) {
+      sw.classList.toggle('disabled', !on);
+      sw.setAttribute('aria-disabled', on ? 'false' : 'true');
+    });
+  }
+
+  function markSwatchActive(color) {
+    colorSwatches.forEach(function(sw) {
+      var on = !!color && sw.dataset.color === color;
+      sw.classList.toggle('active', on);
+      sw.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  function updateSliderFill() {
+    if (!slider) return;
+    var min = parseFloat(slider.min) || 0, max = parseFloat(slider.max) || 100;
+    var pct = ((parseFloat(slider.value) - min) / (max - min)) * 100;
+    slider.style.setProperty('--fill', pct + '%');
+  }
+
+  function selectHours(h) {
+    selectedHours = h;
+    heaterDurBtns.forEach(function(b) {
+      b.setAttribute('aria-pressed', parseInt(b.dataset.hours, 10) === h ? 'true' : 'false');
+    });
+  }
+
   // Local state — mirrors last known device state
   var state = {
     online:           false,
@@ -145,11 +197,20 @@
 
     // Temps
     poolTempEl.innerHTML = s.pool_temp != null
-      ? s.pool_temp + '<span class="temp-unit">°F</span>'
-      : '<span class="temp-loading">–</span>';
+      ? tempHTML(poolTempEl, s.pool_temp)
+      : '<span class="temp-loading">—</span>';
     spaTempEl.innerHTML = s.spa_temp != null
-      ? s.spa_temp + '<span class="temp-unit">°F</span>'
-      : '<span class="temp-loading">–</span>';
+      ? tempHTML(spaTempEl, s.spa_temp)
+      : '<span class="temp-loading">—</span>';
+    if (poolTempSub) {
+      poolTempSub.textContent = !s.online ? 'Controller offline'
+        : (s.pool_pump === 'on' ? 'Pump running' : 'Pump off');
+    }
+    if (spaTempSub) {
+      spaTempSub.textContent = !s.online ? 'Controller offline'
+        : s.spa_temp == null ? (s.spa_heater === 'on' ? 'Reading shortly' : 'Shows once spa is on')
+        : (s.spa_heater === 'on' ? 'Heating to ' + (s.spa_set_point || 102) + '°' : 'Heater off');
+    }
 
     // Pool pump
     pumpStatusEl.textContent = s.pool_pump === 'on' ? 'Running' : 'Off';
@@ -170,18 +231,18 @@
     // Active color: use API value if known, otherwise fall back to last color we sent.
     var lightOn = s.pool_light === 'on';
     var activeColor = s.pool_light_color || (lightOn ? localStorage.getItem('nsb_light_color') : null);
-    colorSwatches.forEach(function(sw) {
-      sw.classList.toggle('disabled', !lightOn);
-      sw.classList.toggle('active', lightOn && !!activeColor && sw.dataset.color === activeColor);
-    });
+    setSwatchesEnabled(lightOn);
+    markSwatchActive(lightOn ? activeColor : null);
 
     // Setpoint slider
     var sp = s.spa_set_point || 102;
     slider.value = sp;
     setpointDisp.textContent = sp + '°F';
+    updateSliderFill();
 
     // Enable all controls when online
     heaterDurBtns.forEach(function(b) { b.disabled = !s.online; });
+    if (heaterStart) heaterStart.disabled = !s.online;
     if (heaterStop) heaterStop.disabled = !s.online;
     btnPoolLight.disabled = !s.online;
     slider.disabled       = !s.online;
@@ -198,7 +259,8 @@
   function updateToggle(btn, val) {
     if (!btn) return;
     var isOn = val === 'on';
-    btn.textContent = isOn ? 'On' : 'Off';
+    if (btn.getAttribute('role') === 'switch') btn.setAttribute('aria-checked', isOn ? 'true' : 'false');
+    else btn.textContent = isOn ? 'On' : 'Off';
     btn.classList.toggle('on', isOn);
     btn.dataset.state = val;
   }
@@ -219,6 +281,11 @@
         if (badge) {
           badge.textContent = 'Offline';
           badge.className = 'pool-online-badge offline';
+        }
+        // Never had a reading — replace "Checking…" so it doesn't spin forever
+        if (!state.online) {
+          if (poolTempSub) poolTempSub.textContent = 'Can’t reach the pool';
+          if (spaTempSub)  spaTempSub.textContent  = 'Try again soon';
         }
       });
   }
@@ -257,10 +324,7 @@
 
       // Special: update color swatches immediately when light toggled
       if (command === 'pool_light') {
-        var lightOn = newVal === 'on';
-        colorSwatches.forEach(function(sw) {
-          sw.classList.toggle('disabled', !lightOn);
-        });
+        setSwatchesEnabled(newVal === 'on');
       }
 
       sendCommand(command, newVal,
@@ -273,9 +337,7 @@
           updateToggle(btn, prevVal);
           btn.disabled = false;
           if (command === 'pool_light') {
-            colorSwatches.forEach(function(sw) {
-              sw.classList.toggle('disabled', prevVal !== 'on');
-            });
+            setSwatchesEnabled(prevVal === 'on');
           }
         }
       );
@@ -286,6 +348,7 @@
   var sliderTimer;
   slider.addEventListener('input', function() {
     setpointDisp.textContent = slider.value + '°F';
+    updateSliderFill();
     clearTimeout(sliderTimer);
     sliderTimer = setTimeout(function() { sendCommand('spa_setpoint', parseInt(slider.value, 10)); }, 300);
   });
@@ -298,8 +361,7 @@
       var prevColor = state.pool_light_color;
 
       // Optimistic
-      colorSwatches.forEach(function(s) { s.classList.remove('active'); });
-      sw.classList.add('active');
+      markSwatchActive(color);
 
       sendCommand('pool_light_color', color,
         function() {
@@ -310,9 +372,7 @@
         },
         function() {
           // Revert
-          colorSwatches.forEach(function(s) {
-            s.classList.toggle('active', s.dataset.color === prevColor);
-          });
+          markSwatchActive(prevColor);
         }
       );
     });
@@ -335,6 +395,7 @@
   function showHeaterOn(endTime) {
     heaterOffUI.style.display = 'none';
     heaterOnUI.style.display  = '';
+    if (heatCard) heatCard.classList.add('is-heating');
     clearInterval(cdInterval);
     if (endTime && endTime > Date.now()) {
       heaterSub.textContent  = 'Running — shuts off automatically';
@@ -360,12 +421,14 @@
     clearInterval(cdInterval);
     heaterOffUI.style.display = '';
     heaterOnUI.style.display  = 'none';
-    heaterSub.textContent = 'Select a duration to start';
+    if (heatCard) heatCard.classList.remove('is-heating');
+    heaterSub.textContent = OFF_HINT;
   }
 
   // Write timer to Supabase, then send heater commands
   function doHeaterOn(hours) {
     heaterDurBtns.forEach(function(b) { b.disabled = true; });
+    if (heaterStart) heaterStart.disabled = true;
     var endTime = Date.now() + hours * 3600 * 1000;
     showHeaterOn(endTime); // optimistic UI
 
@@ -380,11 +443,13 @@
     sendCommand('spa_mode', 'on');  // set_spa_pump — best effort, don't block
     sendCommand('spa_heater', 'on', function() {
       heaterDurBtns.forEach(function(b) { b.disabled = false; });
+      if (heaterStart) heaterStart.disabled = false;
       showToast('Spa heater on — ' + hours + ' hr timer started', 2500);
     }, function() {
       // Heater command failed — clear optimistic UI and delete timer
       showHeaterOff();
       heaterDurBtns.forEach(function(b) { b.disabled = false; });
+      if (heaterStart) heaterStart.disabled = false;
       fetch('/api/spa-timer', { method: 'DELETE' })
         .catch(function(e) { console.error('spa-timer DELETE failed:', e); });
     });
@@ -437,9 +502,19 @@
   heaterDurBtns.forEach(function(btn) {
     btn.addEventListener('click', function() {
       var hours = parseInt(btn.dataset.hours, 10);
-      doHeaterOn(hours);
+      if (heaterStart) selectHours(hours);   // pick only — Start sends the commands
+      else doHeaterOn(hours);
     });
   });
+
+  // Start button (/pad): one tap = one doHeaterOn, same commands as before.
+  // doHeaterOn disables it and showHeaterOn hides it, so it can't double-send.
+  if (heaterStart) {
+    heaterStart.addEventListener('click', function() {
+      if (heaterStart.disabled) return;
+      doHeaterOn(selectedHours);
+    });
+  }
 
   // Stop button
   if (heaterStop) {
@@ -456,6 +531,7 @@
   if (btnSpaJets) handleToggle(btnSpaJets, 'spa_jets');
 
   // ── Initial load + polling ──
+  updateSliderFill();
   fetchStatus();
   setInterval(fetchStatus, 30000);
 })();
