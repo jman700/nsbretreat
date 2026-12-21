@@ -1,12 +1,14 @@
 // api/pool-health.js
 // POST /api/pool-health — cron-triggered reconciliation heartbeat (Vercel CRON_SECRET-gated).
-// Also records pool/spa heater usage from the same status read (observation-only).
+// Also records pool/spa heater usage and a per-minute telemetry snapshot from the
+// same status read (observation-only).
 
 import { authenticate, deviceRequest } from './_iaqualink.js';
 import { getSupabase } from './_supabase.js';
-import { makePoolStore, makeHeaterStore } from './_store.js';
+import { makePoolStore, makeHeaterStore, makeReadingsStore } from './_store.js';
 import { runHealthCheck } from './_pool.js';
 import { recordHeaterSample } from './_heater_log.js';
+import { recordReading } from './_readings.js';
 import { makeMailer } from './_email.js';
 
 export default async function handler(req, res) {
@@ -38,6 +40,18 @@ export default async function handler(req, res) {
         await recordHeaterSample({ status: out.status, now, heaterStore, spaSource });
       } catch (logErr) {
         console.error('[pool-health] heater log error:', logErr.message);
+      }
+    }
+
+    // Per-minute telemetry (temps, set points, equipment codes, chlorinator…).
+    // Logged even when the controller is offline, so gaps are visible. Isolated
+    // like the heater log: a failure here must never affect pool control.
+    if (out.status) {
+      try {
+        const readings = makeReadingsStore(sb);
+        await recordReading({ status: out.status, now, timerState: (out.prior || {}).state, insert: readings.insert });
+      } catch (readErr) {
+        console.error('[pool-health] reading log error:', readErr.message);
       }
     }
 
