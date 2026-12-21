@@ -650,11 +650,7 @@
     async function signInWithGoogle() {
       var _a = await sb.auth.signInWithOAuth({
         provider: 'google',
-        // Supabase only allows sign-in to return to nsbretreat.com/admin; any other
-        // host (pad., www.) would be sent to the shared project's Site URL instead.
-        options: { redirectTo: /(^|\.)nsbretreat\.com$/.test(window.location.hostname)
-          ? 'https://nsbretreat.com/admin'
-          : window.location.origin + '/admin' },
+        options: { redirectTo: window.location.origin + '/admin' },
       });
       if (_a.error) {
         var el = document.getElementById('login-error');

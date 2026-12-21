@@ -2,28 +2,6 @@
   "cleanUrls": true,
   "redirects": [
     {
-      "source": "/admin.html",
-      "has": [
-        {
-          "type": "host",
-          "value": "pad.nsbretreat.com"
-        }
-      ],
-      "destination": "https://nsbretreat.com/admin",
-      "permanent": false
-    },
-    {
-      "source": "/admin",
-      "has": [
-        {
-          "type": "host",
-          "value": "pad.nsbretreat.com"
-        }
-      ],
-      "destination": "https://nsbretreat.com/admin",
-      "permanent": false
-    },
-    {
       "source": "/",
       "has": [
         {
