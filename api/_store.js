@@ -65,3 +65,13 @@ export function makeHeaterStore(sb) {
     },
   };
 }
+
+export function makeReadingsStore(sb) {
+  return {
+    // One telemetry snapshot per health-check run (see _readings.js).
+    async insert(row) {
+      const { error } = await sb.from('pool_readings').insert(row);
+      if (error) console.error('[store] reading insert failed:', error.message);
+    },
+  };
+}
