@@ -4,7 +4,8 @@
     "test": "node --test"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.105.3",
     "sharp": "^0.34.5",
-    "@supabase/supabase-js": "^2.105.3"
+    "web-push": "^4.0.0"
   }
 }
