@@ -340,3 +340,44 @@ test('stayRows: fee, heater hours per night, status and hidden pre-logging stays
   assert.equal(done.perNight, 3);
   assert.equal(done.coverage, 1);
 });
+
+// ── pool hero ───────────────────────────────────────────────────────────────
+test('heroStatus: heating with an ETA, the stay name and progress toward the set point', () => {
+  const settings = { pool_target_temp: 88, heat_rate_f_per_hr: 2.5 };
+  let hs = core.heroStatus(latestRow({ pool_pump: 1, pool_temp: 85, pool_heater: 1 }), null, settings, NOW, 'Guest D');
+  assert.equal(hs.temp, 85);
+  assert.equal(hs.live, true);
+  assert.equal(hs.target, 90); // the controller's set point wins over the settings target
+  assert.deepEqual(hs.pill, { kind: 'heat', text: 'Heating' });
+  assert.equal(hs.sentence, 'Heating to 90\u00b0 for Guest D \u2014 on target by about 10:30 PM.');
+  assert.equal(hs.progress, 0.75);
+  assert.equal(hs.asOf, 'Updated 8:29 PM');
+  // ETA after midnight carries the date
+  hs = core.heroStatus(latestRow({ pool_pump: 1, pool_temp: 80, pool_heater: 1 }), null, { heat_rate_f_per_hr: 2 }, NOW);
+  assert.equal(hs.sentence, 'Heating to 90\u00b0 \u2014 on target by about Dec 22, 1:30 AM.');
+  // no rate -> no ETA; at target
+  hs = core.heroStatus(latestRow({ pool_pump: 1, pool_temp: 90, pool_heater: 1 }), null, {}, NOW);
+  assert.equal(hs.sentence, 'Heating to 90\u00b0 \u2014 at target.');
+  assert.equal(hs.progress, 1);
+});
+
+test('heroStatus: idle, pump off, holding, stale and offline', () => {
+  let hs = core.heroStatus(latestRow(), { read_at: '2026-12-22T00:59:00Z', pool_temp: 84 }, {}, NOW);
+  assert.equal(hs.temp, 84);
+  assert.equal(hs.live, false);
+  assert.deepEqual(hs.pill, { kind: 'idle', text: 'Pump off' });
+  assert.equal(hs.sentence, 'Pump off \u2014 water temperature from 7:59 PM.');
+  hs = core.heroStatus(latestRow({ pool_pump: 1, pool_temp: 82 }), null, {}, NOW);
+  assert.deepEqual(hs.pill, { kind: 'idle', text: 'Idle' });
+  assert.equal(hs.sentence, 'Heater off, pump running \u00b7 set point 90\u00b0.');
+  hs = core.heroStatus(latestRow({ pool_pump: 1, pool_temp: 89, pool_heater: 3, pool_set_point: null }), null, { pool_target_temp: 89 }, NOW);
+  assert.equal(hs.sentence, 'Heater on, holding 89\u00b0.');
+  hs = core.heroStatus(latestRow({ read_at: new Date(NOW - 30 * MIN).toISOString() }), null, {}, NOW);
+  assert.deepEqual(hs.pill, { kind: 'warn', text: 'No data' });
+  assert.match(hs.sentence, /^No new reading since 8:00 PM/);
+  hs = core.heroStatus(latestRow({ online: false }), null, {}, NOW);
+  assert.deepEqual(hs.pill, { kind: 'warn', text: 'Offline' });
+  assert.equal(hs.temp, null);
+  assert.equal(hs.progress, null);
+  assert.equal(core.heroStatus(null, null, {}, NOW), null);
+});
