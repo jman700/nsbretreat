@@ -10,6 +10,10 @@ import { runHealthCheck } from './_pool.js';
 import { recordHeaterSample } from './_heater_log.js';
 import { recordReading } from './_readings.js';
 import { makeMailer } from './_email.js';
+import { makeNotifier } from './_notify.js';
+import { runAutomation } from './_automation.js';
+import { runAlerts } from './_alerts.js';
+import { runMaintenance } from './_maintenance.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST' && req.method !== 'GET') {
@@ -27,8 +31,12 @@ export default async function handler(req, res) {
     const sb = getSupabase();
     const store = makePoolStore(sb);
     const mailer = makeMailer();
+    const notifier = makeNotifier({ sb, mailer });
+    // Spa safety alerts keep their email and also go out as a push notification.
+    const sendAlert = (subject, text, to) =>
+      notifier.alert({ title: subject, body: text, tag: 'spa-safety', email: true, emailTo: to });
     const now = Date.now();
-    const out = await runHealthCheck({ store, iaqua, now, sendAlert: mailer.sendAlert, source: 'cron' });
+    const out = await runHealthCheck({ store, iaqua, now, sendAlert, source: 'cron' });
 
     // Log heater usage from the status runHealthCheck already fetched.
     // Observation-only and fully isolated: a failure here must never affect pool control.
@@ -46,13 +54,34 @@ export default async function handler(req, res) {
     // Per-minute telemetry (temps, set points, equipment codes, chlorinator…).
     // Logged even when the controller is offline, so gaps are visible. Isolated
     // like the heater log: a failure here must never affect pool control.
+    let reading = null;
     if (out.status) {
       try {
         const readings = makeReadingsStore(sb);
-        await recordReading({ status: out.status, now, timerState: (out.prior || {}).state, insert: readings.insert });
+        reading = await recordReading({ status: out.status, now, timerState: (out.prior || {}).state, insert: readings.insert });
       } catch (readErr) {
         console.error('[pool-health] reading log error:', readErr.message);
       }
+    }
+
+    // Owner automation, alerts and housekeeping. Each is isolated: a failure in
+    // one never affects pool control, the others, or the response.
+    if (out.status && out.status.online !== false) {
+      try {
+        await runAutomation({ sb, iaqua, status: out.status, now, notifier });
+      } catch (autoErr) {
+        console.error('[pool-health] automation error:', autoErr.message);
+      }
+    }
+    try {
+      await runAlerts({ sb, status: out.status, reading, now, notifier });
+    } catch (alertErr) {
+      console.error('[pool-health] alerts error:', alertErr.message);
+    }
+    try {
+      await runMaintenance({ sb, now });
+    } catch (maintErr) {
+      console.error('[pool-health] maintenance error:', maintErr.message);
     }
 
     return res.status(200).json({ ok: true, action: out.action, anomaly: out.anomaly });
