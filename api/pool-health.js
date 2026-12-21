@@ -88,6 +88,17 @@ export default async function handler(req, res) {
   } catch (err) {
     console.error('[pool-health]', err.message);
     try { await makeMailer().sendAlert('NSB Retreat — pool health check error', err.message); } catch {}
+    // iAqualink cloud unreachable or login failing: record an offline reading and run
+    // the alert rules, so the owner's "controller offline" alert also covers this case.
+    try {
+      const sb = getSupabase();
+      const now = Date.now();
+      const status = { online: false, error: err.message, _raw: {} };
+      const reading = await recordReading({ status, now, insert: makeReadingsStore(sb).insert });
+      await runAlerts({ sb, status, reading, now, notifier: makeNotifier({ sb, mailer: makeMailer() }) });
+    } catch (offErr) {
+      console.error('[pool-health] offline logging error:', offErr.message);
+    }
     return res.status(500).json({ ok: false, error: err.message });
   }
 }
