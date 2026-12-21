@@ -336,8 +336,26 @@
   <!-- Dashboard -->
   <div class="dashboard" id="dashboard">
 
+    <!-- Pool temperatures + heating per stay (js/admin-charts.js) -->
+    <div class="dash-section">
+      <h2 class="dash-section-title">Pool Temperatures</h2>
+    </div>
+    <div id="owner-charts"><div class="dash-loading">Loading&hellip;</div></div>
+
+    <!-- Stays & pool-heat automation (js/admin-stays.js) -->
+    <div class="dash-section">
+      <h2 class="dash-section-title">Stays &amp; Pool Heating Automation</h2>
+    </div>
+    <div id="owner-stays"><div class="dash-loading">Loading&hellip;</div></div>
+
+    <!-- Owner app: notifications + install (js/admin-push.js) -->
+    <div class="dash-section">
+      <h2 class="dash-section-title">Owner App &amp; Notifications</h2>
+    </div>
+    <div id="owner-push"><div class="dash-loading">Loading&hellip;</div></div>
+
     <!-- Guest Feedback -->
-    <div class="dash-top">
+    <div class="dash-top" style="margin-top:2.5rem">
       <h2 class="dash-heading">Guest Feedback</h2>
       <p class="dash-count" id="dash-count">Loading&hellip;</p>
     </div>
@@ -387,24 +405,6 @@
     </div>
     <div id="gl-list"><div class="dash-loading">Loading&hellip;</div></div>
     <div class="gl-copy-flash" id="gl-copy-flash">Link copied!</div>
-
-    <!-- Owner app: notifications + install (js/admin-push.js) -->
-    <div class="dash-section">
-      <h2 class="dash-section-title">Owner App &amp; Notifications</h2>
-    </div>
-    <div id="owner-push"><div class="dash-loading">Loading&hellip;</div></div>
-
-    <!-- Stays & pool-heat automation (js/admin-stays.js) -->
-    <div class="dash-section">
-      <h2 class="dash-section-title">Stays &amp; Pool Heating Automation</h2>
-    </div>
-    <div id="owner-stays"><div class="dash-loading">Loading&hellip;</div></div>
-
-    <!-- Pool temperatures + heating per stay (js/admin-charts.js) -->
-    <div class="dash-section">
-      <h2 class="dash-section-title">Pool Temperatures</h2>
-    </div>
-    <div id="owner-charts"><div class="dash-loading">Loading&hellip;</div></div>
 
     <!-- Pool & Spa Heating -->
     <div class="dash-section">
