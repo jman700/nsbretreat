@@ -302,7 +302,7 @@ function buildPreview({ periods, settings, now, lead, estTemp, heating, pumpOn, 
     if (p.end <= horizon) {
       items.push({
         at: new Date(p.end).toISOString(), start: new Date(p.end).toISOString(), kind: 'end', stay_id: p.endStayId,
-        text: `${fmtDay(p.end, tz)}: heating ends ${fmtTime(p.end, tz)} (checkout) — heater off if the automation turned it on`,
+        text: `${fmtDay(p.end, tz)}: heating ends ${fmtTime(p.end, tz)} (checkout) — heater off`,
       });
     }
   }

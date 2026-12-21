@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runAutomation, runExecutor, computeDesired, emptyState, spaInUse } from './_automation.js';
+import { runAutomation, runExecutor, computeDesired, emptyState, spaInUse, observeHeaterOwnership } from './_automation.js';
 import { syncStays } from './_stays_sync.js';
 import { normalizeSettings, zonedToUtc } from './_heat_plan.js';
 import { makeFakeSb } from './_test_fake_sb.js';
@@ -168,28 +168,60 @@ test('manual override after achieving: logged once, not fought, re-armed by a ne
   assert.equal(h.state.heaterOwned, false, 'heater the owner switched off is no longer ours');
 });
 
-test('heater ownership: automation turns off only a heater it turned on', async () => {
+test('heater ownership: heater is always turned off at checkout, once', async () => {
+  const HEATING = { heating: true, pumpOn: false, setPoint: 90 };
+  const ENDED = { heating: false, pumpOn: false, setPoint: null };
+  const want = { pool_heater: 'on', pool_set_point: null, pool_pump: null };
+
   // Case A: automation turned it on → at the end it is turned off.
   const a = harness();
-  const want = { pool_heater: 'on', pool_set_point: null, pool_pump: null };
+  observeHeaterOwnership({ plan: HEATING, status: baseStatus(), state: a.state, spaBusy: false });
   await a.tick(want, baseStatus(), T0);
   await a.tick(want, baseStatus({ pool_heater: 'on' }), T0 + M);
-  const endDesired = computeDesired({ heating: false, pumpOn: false, setPoint: null }, a.state);
+  observeHeaterOwnership({ plan: ENDED, status: baseStatus({ pool_heater: 'on' }), state: a.state, spaBusy: false });
+  const endDesired = computeDesired(ENDED, a.state);
   assert.equal(endDesired.pool_heater, 'off');
   await a.tick(endDesired, baseStatus({ pool_heater: 'on' }), T0 + 2 * M);
   assert.deepEqual(a.iaqua.sent.map((s) => s.cmd), ['set_pool_heater', 'set_pool_heater']);
-  await a.tick(endDesired, baseStatus({ pool_heater: 'off' }), T0 + 3 * M);
+  observeHeaterOwnership({ plan: ENDED, status: baseStatus({ pool_heater: 'off' }), state: a.state, spaBusy: false });
   assert.equal(a.state.heaterOwned, false);
-  assert.equal(computeDesired({ heating: false, pumpOn: false, setPoint: null }, a.state).pool_heater, null);
+  assert.equal(computeDesired(ENDED, a.state).pool_heater, null);
 
-  // Case B: owner had it on already → no command at start, none at the end.
+  // Case B: owner had it on by hand before the stay → still turned off at checkout.
   const b = harness();
+  observeHeaterOwnership({ plan: HEATING, status: baseStatus({ pool_heater: 'on' }), state: b.state, spaBusy: false });
   await b.tick(want, baseStatus({ pool_heater: 'on' }), T0);
-  assert.equal(b.state.heaterOwned, false);
-  const endB = computeDesired({ heating: false, pumpOn: false, setPoint: null }, b.state);
-  assert.equal(endB.pool_heater, null);
+  assert.equal(b.iaqua.sent.length, 0, 'already on: nothing to send during the stay');
+  observeHeaterOwnership({ plan: ENDED, status: baseStatus({ pool_heater: 'on' }), state: b.state, spaBusy: false });
+  const endB = computeDesired(ENDED, b.state);
+  assert.equal(endB.pool_heater, 'off');
   await b.tick(endB, baseStatus({ pool_heater: 'on' }), T0 + M);
-  assert.equal(b.iaqua.sent.length, 0);
+  assert.deepEqual(b.iaqua.sent.map((s) => s.cmd), ['set_pool_heater']);
+
+  // Case C: owner switched it off and on again mid-stay → still turned off at checkout.
+  const c = harness();
+  observeHeaterOwnership({ plan: HEATING, status: baseStatus({ pool_heater: 'off' }), state: c.state, spaBusy: false });
+  observeHeaterOwnership({ plan: HEATING, status: baseStatus({ pool_heater: 'on' }), state: c.state, spaBusy: false });
+  observeHeaterOwnership({ plan: ENDED, status: baseStatus({ pool_heater: 'on' }), state: c.state, spaBusy: false });
+  assert.equal(computeDesired(ENDED, c.state).pool_heater, 'off');
+});
+
+test('heater ownership: after the checkout shutoff, a heater switched on by hand is left alone', () => {
+  const ENDED = { heating: false, pumpOn: false, setPoint: null };
+  const state = emptyState();
+  state.heaterOwned = true;
+  observeHeaterOwnership({ plan: ENDED, status: baseStatus({ pool_heater: 'off' }), state, spaBusy: false }); // shutoff done
+  observeHeaterOwnership({ plan: ENDED, status: baseStatus({ pool_heater: 'on' }), state, spaBusy: false });  // owner turns it on later
+  assert.equal(computeDesired(ENDED, state).pool_heater, null);
+});
+
+test('heater ownership: spa in use does not release ownership (shared heater reads off)', () => {
+  const ENDED = { heating: false, pumpOn: false, setPoint: null };
+  const state = emptyState();
+  state.heaterOwned = true;
+  observeHeaterOwnership({ plan: ENDED, status: baseStatus({ pool_heater: 'off' }), state, spaBusy: true });
+  assert.equal(state.heaterOwned, true);
+  assert.equal(computeDesired(ENDED, state).pool_heater, 'off');
 });
 
 test('pump: never forced off; schedule switch-off inside a forced window is re-asserted, not an override', async () => {
@@ -432,6 +464,25 @@ test('runAutomation live: pre-heat sends heater/set point/pump at the right time
   const st = sb.tables.owner_settings[0].automation_state;
   assert.equal(st.exec.pool_heater.attempts, 1);
   assert.ok(st.preheat['1']);
+});
+
+test('runAutomation live: heater switched on by hand during the stay is turned off once at checkout', async () => {
+  const sb = world({ settings: { automation_enabled: true, dry_run: false }, stays: heated });
+  const iaqua = fakeIaqua();
+  const run = (status, at) => runAutomation({ sb, iaqua, status, now: at, notifier: fakeNotifier(), env: NO_FEEDS, fetchFn: fakeFetch({}) });
+  const heatingByHand = baseStatus({ pool_heater: 'on', pool_set_point: 90, pool_pump: 'on', pool_temp: 90 });
+  // Mid-stay: heater already on at 90°F (owner did it) → nothing to send.
+  await run(heatingByHand, ny('2027-01-09', '12:00'));
+  assert.equal(iaqua.sent.length, 0);
+  // Checkout 10:00 on 01-10: before → nothing; after → one heater toggle.
+  await run(heatingByHand, ny('2027-01-10', '09:59'));
+  assert.equal(iaqua.sent.filter((s) => s.cmd === 'set_pool_heater').length, 0);
+  await run(heatingByHand, ny('2027-01-10', '10:01'));
+  assert.deepEqual(iaqua.sent.filter((s) => s.cmd === 'set_pool_heater').length, 1);
+  // Controller confirms off → done; owner later switches it on by hand → left alone.
+  await run(baseStatus({ pool_heater: 'off', pool_pump: 'on' }), ny('2027-01-10', '10:04'));
+  for (let i = 0; i < 10; i++) await run(baseStatus({ pool_heater: 'on', pool_pump: 'on' }), ny('2027-01-10', '15:00') + i * M);
+  assert.equal(iaqua.sent.filter((s) => s.cmd === 'set_pool_heater').length, 1);
 });
 
 test('runAutomation: spa in use (timer active) → no command even when live', async () => {
