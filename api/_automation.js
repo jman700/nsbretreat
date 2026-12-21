@@ -17,7 +17,7 @@
 //      • a hand change after the automation achieved a state → log 'manual_override'
 //        and don't fight it until the desired state changes.
 //      • the pump is never forced OFF; the heater is turned off at the end of a period
-//        only if the automation turned it on.
+//        at checkout (always, once — see observeHeaterOwnership).
 //      • the attempt is persisted BEFORE the (toggle) command is sent; if that save
 //        fails nothing is sent, so a lost write can never cause a double toggle.
 //
@@ -103,6 +103,15 @@ function cleanState(s) {
     pumpWindows: { ...(s.pumpWindows || {}) },
     exec: JSON.parse(JSON.stringify(s.exec || {})),
   };
+}
+
+// Heater ownership for the end-of-stay shutoff. The automation takes charge of the
+// heater for the whole heated period, however it was switched on (by hand or by us),
+// so it is always turned off once at checkout. A heater seen OFF is released, so after
+// that one shutoff the owner can switch it on by hand between stays and it is left alone.
+export function observeHeaterOwnership({ plan, status, state, spaBusy }) {
+  if (!spaBusy && status.pool_heater === 'off') state.heaterOwned = false;
+  if (plan.heating) state.heaterOwned = true;
 }
 
 // Desired equipment state from the plan + ownership. null = "don't care".
@@ -354,8 +363,8 @@ export async function runAutomation({ sb, iaqua, status, now = Date.now(), notif
   // 5. Execute.
   const timer = await spaTimerState(sb, now);
   const spaBusy = spaInUse(status, timer);
-  // Ownership is observed before desired is computed (a heater seen off is nobody's).
-  if (!spaBusy && status.pool_heater === 'off') state.heaterOwned = false;
+  // Ownership is observed before desired is computed.
+  observeHeaterOwnership({ plan, status, state, spaBusy });
   const desired = computeDesired(plan, state);
   state.desired = desired;
   state.last_run_at = new Date(now).toISOString();
