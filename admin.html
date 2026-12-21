@@ -4,6 +4,15 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Admin — NSB Retreat</title>
+  <!-- Owner app (installable PWA + web push; see admin-manifest.json, admin-sw.js) -->
+  <link rel="manifest" href="/admin-manifest.json">
+  <link rel="apple-touch-icon" href="/assets/icons/owner-180.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/icons/owner-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="NSB Owner">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="theme-color" content="#2d2926">
   <link rel="stylesheet" href="/css/fonts.css">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -327,8 +336,26 @@
   <!-- Dashboard -->
   <div class="dashboard" id="dashboard">
 
+    <!-- Pool temperatures + heating per stay (js/admin-charts.js) -->
+    <div class="dash-section">
+      <h2 class="dash-section-title">Pool Temperatures</h2>
+    </div>
+    <div id="owner-charts"><div class="dash-loading">Loading&hellip;</div></div>
+
+    <!-- Stays & pool-heat automation (js/admin-stays.js) -->
+    <div class="dash-section">
+      <h2 class="dash-section-title">Stays &amp; Pool Heating Automation</h2>
+    </div>
+    <div id="owner-stays"><div class="dash-loading">Loading&hellip;</div></div>
+
+    <!-- Owner app: notifications + install (js/admin-push.js) -->
+    <div class="dash-section">
+      <h2 class="dash-section-title">Owner App &amp; Notifications</h2>
+    </div>
+    <div id="owner-push"><div class="dash-loading">Loading&hellip;</div></div>
+
     <!-- Guest Feedback -->
-    <div class="dash-top">
+    <div class="dash-top" style="margin-top:2.5rem">
       <h2 class="dash-heading">Guest Feedback</h2>
       <p class="dash-count" id="dash-count">Loading&hellip;</p>
     </div>
@@ -667,6 +694,10 @@
       loadTokens();
       loadPhotobooth();
       loadHeating();
+      // Owner-app sections: each script sets window.ownerX = { load() } and reads the global `sb`.
+      ['ownerPush', 'ownerStays', 'ownerCharts'].forEach(function (k) {
+        if (window[k] && window[k].load) { try { window[k].load(); } catch (e) { console.error(k, e); } }
+      });
       if (heatTimer) clearInterval(heatTimer);
       heatTimer = setInterval(loadHeating, 60000);
     }
@@ -911,5 +942,8 @@
       });
     }
   </script>
+  <script src="/js/admin-push.js" defer></script>
+  <script src="/js/admin-stays.js" defer></script>
+  <script src="/js/admin-charts.js" defer></script>
 </body>
 </html>
