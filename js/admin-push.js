@@ -1,5 +1,6 @@
 // js/admin-push.js — owner app: install-on-iPhone guidance, web push on/off, devices,
-// test notification and recent alerts. Renders into #owner-push; uses the global `sb`
+// test notification and recent alerts. Renders into #owner-push (Settings → Notifications),
+// #owner-push-devices and #owner-push-alerts (pushed screens); uses the global `sb`
 // (browser supabase client, signed in as an admin). Sets window.ownerPush = { load }.
 //
 // iPhone notes: web push needs iOS 16.4+, and only works in the web app opened from the
@@ -64,41 +65,19 @@
     var el = $(id);
     if (!el) return;
     el.textContent = text || '';
-    el.className = 'op-msg' + (kind ? ' op-msg-' + kind : '');
+    el.className = 'footnote op-msg' + (kind ? ' msg-' + kind : '');
   }
 
-  // ── Styles (scoped to .op-*; injected once) ───────────────────────────────
+  // ── Styles (push-specific; shared building blocks live in admin.html) ────────
   function injectStyles() {
     if ($('owner-push-styles')) return;
     var css = [
-      '.op-wrap{display:flex;flex-direction:column;gap:0.875rem}',
-      '.op-card{background:var(--white,#fff);border-radius:var(--radius,14px);box-shadow:var(--shadow);padding:1.1rem 1.25rem;display:flex;flex-direction:column;gap:0.625rem}',
-      '.op-card h3{font-family:var(--font-serif);font-size:1.1rem;font-weight:600}',
-      '.op-note{font-size:0.85rem;color:var(--charcoal-light,#6b6460);line-height:1.55}',
-      '.op-install{background:var(--blush,#f9ece8);border:1px solid var(--tan,#d4c4b0)}',
-      '.op-install ol{margin:0.25rem 0 0 1.2rem;font-size:0.88rem;line-height:1.7}',
-      '.op-row{display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center}',
-      '.op-btn{border:none;border-radius:var(--radius-sm,8px);padding:0.65rem 1.1rem;font-family:var(--font-sans);font-size:0.85rem;font-weight:600;cursor:pointer;background:var(--accent,#b8967e);color:#fff;-webkit-tap-highlight-color:transparent}',
-      '.op-btn:disabled{opacity:0.5;cursor:not-allowed}',
-      '.op-btn-ghost{background:rgba(107,100,96,0.1);color:var(--charcoal,#2d2926);border:1px solid rgba(107,100,96,0.25)}',
-      '.op-btn-del{background:rgba(220,53,69,0.08);color:#b91c1c;border:1px solid rgba(220,53,69,0.25);padding:0.4rem 0.75rem;font-size:0.75rem}',
-      '.op-status{font-size:0.85rem;font-weight:600}',
-      '.op-on{color:#166534}.op-off{color:var(--charcoal-light,#6b6460)}.op-bad{color:#b91c1c}',
-      '.op-msg{font-size:0.82rem;color:var(--charcoal-light,#6b6460);min-height:1em}',
-      '.op-msg-ok{color:#166534}.op-msg-err{color:#b91c1c}',
-      '.op-list{display:flex;flex-direction:column;gap:0.5rem}',
-      '.op-item{display:flex;justify-content:space-between;align-items:flex-start;gap:0.75rem;padding:0.6rem 0;border-top:1px solid var(--sand,#e8ddd0)}',
-      '.op-item:first-child{border-top:none;padding-top:0}',
-      '.op-item-main{min-width:0;flex:1}',
-      '.op-item-title{font-size:0.88rem;font-weight:600;word-break:break-word}',
-      '.op-item-sub{font-size:0.75rem;color:var(--charcoal-light,#6b6460);margin-top:2px;line-height:1.45;word-break:break-word}',
-      '.op-tag{display:inline-block;font-size:0.65rem;text-transform:uppercase;letter-spacing:0.08em;padding:2px 7px;border-radius:999px;margin-left:6px;vertical-align:middle;font-weight:600}',
-      '.op-tag-this{background:rgba(184,150,126,0.18);color:#8a6a52}',
-      '.op-sev-critical{background:rgba(220,53,69,0.12);color:#b91c1c}',
-      '.op-sev-warning{background:rgba(234,179,8,0.16);color:#854d0e}',
-      '.op-sev-info{background:rgba(59,130,246,0.12);color:#1e40af}',
-      '.op-state-open{background:rgba(220,53,69,0.08);color:#b91c1c}',
-      '.op-state-resolved{background:rgba(34,197,94,0.12);color:#166534}'
+      '.op-install ol{margin:6px 0 0 1.2rem;font-size:15px;line-height:1.6}',
+      '.op-install h3{font-size:17px;font-weight:600}',
+      '.op-install p{font-size:15px;color:var(--label-2);line-height:1.4;margin-top:4px}',
+      '.op-sev{width:10px;height:10px;border-radius:5px;flex-shrink:0;margin-top:6px}',
+      '.op-sev-critical{background:var(--red)}.op-sev-warning{background:#d39a12}.op-sev-info{background:#2f6690}',
+      '.op-msg{min-height:1em}'
     ].join('\n');
     var style = document.createElement('style');
     style.id = 'owner-push-styles';
@@ -107,44 +86,50 @@
   }
 
   // ── Skeleton ──────────────────────────────────────────────────────────────
+  // Settings → Notifications lives in #owner-push; the device list and the alert history
+  // are pushed screens (#owner-push-devices, #owner-push-alerts).
   function renderSkeleton(root) {
     var ios = isIOS(), standalone = isStandalone();
     var install = '';
     if (ios && !standalone) {
       install =
-        '<div class="op-card op-install">' +
-          '<h3>Install on iPhone</h3>' +
-          '<p class="op-note">Notifications on iPhone only work in the installed app (iOS 16.4 or later).</p>' +
+        '<section class="section"><h2 class="section-h">Install on iPhone</h2>' +
+        '<div class="card op-install">' +
+          '<h3>Add NSB Owner to your Home Screen</h3>' +
+          '<p>Notifications on iPhone only work in the installed app (iOS 16.4 or later).</p>' +
           '<ol><li>In Safari, tap <strong>Share</strong> &rarr; <strong>Add to Home Screen</strong>.</li>' +
           '<li>Open <strong>NSB Owner</strong> from the home screen and sign in.</li>' +
-          '<li>Tap <strong>Turn on notifications</strong> there.</li></ol>' +
-        '</div>';
+          '<li>Turn on <strong>Notifications</strong> in Settings there.</li></ol>' +
+        '</div></section>';
     }
-    root.innerHTML =
-      '<div class="op-wrap">' + install +
-        '<div class="op-card">' +
-          '<h3>Notifications</h3>' +
-          '<div id="op-status" class="op-status op-off">Checking&hellip;</div>' +
-          '<p id="op-help" class="op-note"></p>' +
-          '<div class="op-row">' +
-            '<button type="button" class="op-btn" id="op-enable" style="display:none">Turn on notifications</button>' +
-            '<button type="button" class="op-btn op-btn-ghost" id="op-test">Send test notification</button>' +
+    var thisName = ios ? (/iPad/.test(navigator.userAgent || '') ? 'This iPad' : 'This iPhone') : 'This device';
+    root.innerHTML = install +
+      '<section class="section"><h2 class="section-h">Notifications</h2>' +
+        '<div class="group">' +
+          '<div class="field-row" style="padding-top:8px;padding-bottom:8px">' +
+            '<div class="row-text"><span class="t" id="op-switch-l">' + thisName + '</span>' +
+            '<span class="s op-status" id="op-status">Checking&hellip;</span></div>' +
+            '<label class="sw"><input type="checkbox" role="switch" id="op-enable" aria-labelledby="op-switch-l" aria-describedby="op-status" disabled><span></span></label>' +
           '</div>' +
-          '<div id="op-msg" class="op-msg"></div>' +
+          '<a class="row" href="#settings/devices"><span class="row-title">Devices</span><span class="row-value" id="op-dev-count"></span>' + chev() + '</a>' +
+          '<a class="row" href="#settings/alerts"><span class="row-title">Recent alerts</span><span class="row-value" id="op-alert-count"></span>' + chev() + '</a>' +
+          '<button type="button" class="row tint" id="op-test">Send test notification</button>' +
         '</div>' +
-        '<div class="op-card">' +
-          '<h3>Your devices</h3>' +
-          '<div id="op-devices" class="op-list"><p class="op-note">Loading&hellip;</p></div>' +
-          '<p id="op-others" class="op-note"></p>' +
-        '</div>' +
-        '<div class="op-card">' +
-          '<h3>Recent alerts</h3>' +
-          '<div id="op-alerts" class="op-list"><p class="op-note">Loading&hellip;</p></div>' +
-        '</div>' +
-      '</div>';
-    $('op-enable').addEventListener('click', onEnable);
+        '<p id="op-help" class="footnote"></p>' +
+        '<p id="op-msg" class="footnote op-msg" role="status"></p>' +
+      '</section>';
+    var devBox = $('owner-push-devices');
+    if (devBox) devBox.innerHTML =
+      '<div id="op-devices" class="group"><p class="dash-loading">Loading&hellip;</p></div>' +
+      '<p id="op-others" class="footnote"></p>' +
+      '<p class="footnote">Each phone or computer gets its own notifications. Turn them on from Settings on each device.</p>';
+    var alBox = $('owner-push-alerts');
+    if (alBox) alBox.innerHTML = '<div id="op-alerts" class="group"><p class="dash-loading">Loading&hellip;</p></div>' +
+      '<p class="footnote">The last 20 pool and spa alerts. Open alerts resolve on their own when the problem clears.</p>';
+    $('op-enable').addEventListener('click', onSwitch);
     $('op-test').addEventListener('click', onTest);
   }
+  function chev() { return (window.ownerUI && window.ownerUI.chevron) || ''; }
 
   // ── Push state ────────────────────────────────────────────────────────────
   async function fetchKey() {
@@ -197,9 +182,10 @@
     var st = $('op-status'), help = $('op-help'), btn = $('op-enable');
     if (!st) return;
     var ios = isIOS(), standalone = isStandalone();
-    btn.style.display = 'none';
+    btn.checked = false;
+    btn.disabled = true;
+    st.className = 's op-status';
     if (!pushSupported()) {
-      st.className = 'op-status op-off';
       if (ios && !standalone) {
         st.textContent = 'Not available in Safari';
         help.textContent = 'Install the app to your home screen (see above), then turn notifications on from there.';
@@ -214,24 +200,50 @@
     }
     var perm = Notification.permission;
     if (perm === 'denied') {
-      st.className = 'op-status op-bad';
+      st.className = 's op-status msg-err';
       st.textContent = 'Blocked on this device';
       help.textContent = ios
         ? 'Turn them back on in iPhone Settings → Notifications → NSB Owner, then reopen the app.'
         : 'Allow notifications for this site in your browser settings, then reload.';
       return;
     }
+    btn.disabled = state.busy;
     if (state.sub && perm === 'granted') {
-      st.className = 'op-status op-on';
-      st.textContent = 'On for this device';
-      help.textContent = 'Pool and spa alerts will appear here as notifications.';
+      btn.checked = true;
+      st.textContent = 'On — pool and spa alerts arrive here';
+      help.textContent = 'Turn the switch off to stop notifications on this device only.';
       return;
     }
-    st.className = 'op-status op-off';
     st.textContent = 'Off on this device';
-    help.textContent = 'Get pool and spa alerts on this device as notifications.';
-    btn.style.display = '';
-    btn.disabled = state.busy;
+    help.textContent = 'Turn on to get pool and spa alerts on this device as notifications.';
+  }
+
+  // The switch: on = ask permission + subscribe (must start from the tap), off = unsubscribe.
+  function onSwitch(e) {
+    var input = e.target;
+    if (input.checked) { onEnable(); return; }
+    if (!confirm('Stop notifications on this device?')) { input.checked = true; return; }
+    turnOffHere();
+  }
+
+  async function turnOffHere() {
+    var sub = state.sub;
+    state.busy = true;
+    renderStatus();
+    try {
+      if (sub) {
+        try { await sub.unsubscribe(); } catch (e) { /* ignore */ }
+        var res = await sb.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
+        if (res.error) throw new Error(res.error.message);
+      }
+      state.sub = null;
+      msg('op-msg', 'Notifications turned off on this device.', 'ok');
+    } catch (e) {
+      msg('op-msg', 'Could not turn off: ' + (e && e.message ? e.message : e), 'err');
+    }
+    state.busy = false;
+    renderStatus();
+    loadDevices();
   }
 
   async function onEnable() {
@@ -247,18 +259,17 @@
         msg('op-msg', perm === 'denied' ? 'Notifications were blocked.' : 'Notifications were not allowed.', 'err');
         return;
       }
-      btn.textContent = 'Turning on…';
+      $('op-status').textContent = 'Turning on…';
       var sub = await subscribe();
       await saveSubscription(sub);
       state.sub = sub;
-      msg('op-msg', 'Notifications are on. Tap "Send test notification" to check.', 'ok');
+      msg('op-msg', 'Notifications are on. Tap “Send test notification” to check.', 'ok');
       loadDevices();
     } catch (e) {
       console.error('[ownerPush] enable', e);
       msg('op-msg', 'Could not turn on notifications: ' + (e && e.message ? e.message : e), 'err');
     } finally {
       state.busy = false;
-      btn.textContent = 'Turn on notifications';
       renderStatus();
     }
   }
@@ -293,31 +304,33 @@
 
   // ── Devices ───────────────────────────────────────────────────────────────
   async function loadDevices() {
-    var box = $('op-devices'), others = $('op-others');
+    var box = $('op-devices'), others = $('op-others'), count = $('op-dev-count');
     if (!box) return;
     var gen = state.gen;
     var res = await sb.from('push_subscriptions')
       .select('id, created_at, user_email, endpoint, user_agent, last_success_at, failure_count')
       .order('created_at', { ascending: true });
     if (gen !== state.gen) return;
-    if (res.error) { box.innerHTML = '<p class="op-note op-bad">Could not load devices.</p>'; return; }
+    if (res.error) { box.innerHTML = '<p class="err-text">Could not load devices.</p>'; return; }
     var rows = res.data || [];
     var mine = rows.filter(function (r) { return !state.email || r.user_email === state.email; });
     var otherCount = rows.length - mine.length;
     var current = state.sub ? state.sub.endpoint : null;
+    if (count) count.textContent = String(mine.length);
     if (!mine.length) {
-      box.innerHTML = '<p class="op-note">No devices yet. Turn on notifications on each phone you want alerts on.</p>';
+      box.innerHTML = '<p class="empty">No devices yet. Turn on notifications on each phone you want alerts on.</p>';
     } else {
       box.innerHTML = mine.map(function (r) {
         var isThis = current && r.endpoint === current;
         var sub = 'Added ' + esc(fmtTime(r.created_at));
         sub += r.last_success_at ? ' · last delivered ' + esc(fmtTime(r.last_success_at)) : ' · nothing delivered yet';
-        if (r.failure_count > 0) sub += ' · <span class="op-bad">' + esc(r.failure_count) + ' failed</span>';
-        return '<div class="op-item">' +
-          '<div class="op-item-main"><div class="op-item-title">' + esc(deviceName(r.user_agent)) +
-            (isThis ? '<span class="op-tag op-tag-this">This device</span>' : '') + '</div>' +
-            '<div class="op-item-sub">' + sub + '</div></div>' +
-          '<button type="button" class="op-btn op-btn-del" data-id="' + esc(r.id) + '" data-this="' + (isThis ? '1' : '') + '">Remove</button>' +
+        if (r.failure_count > 0) sub += ' · <span class="msg-err">' + esc(r.failure_count) + ' failed</span>';
+        var name = deviceName(r.user_agent);
+        return '<div class="row">' +
+          '<div class="row-text"><span class="t m">' + esc(name) +
+            (isThis ? ' <span class="chip good">This device</span>' : '') + '</span>' +
+            '<span class="s">' + sub + '</span></div>' +
+          '<button type="button" class="btn-sm red" data-id="' + esc(r.id) + '" data-this="' + (isThis ? '1' : '') + '" aria-label="Remove ' + esc(name) + '">Remove</button>' +
         '</div>';
       }).join('');
       Array.prototype.forEach.call(box.querySelectorAll('button[data-id]'), function (b) {
@@ -340,8 +353,10 @@
       var res = await sb.from('push_subscriptions').delete().eq('id', id);
       if (res.error) throw new Error(res.error.message);
       msg('op-msg', isThis ? 'Notifications turned off on this device.' : 'Device removed.', 'ok');
+      if (window.ownerToast) window.ownerToast(isThis ? 'Notifications off on this device' : 'Device removed');
     } catch (e) {
       msg('op-msg', 'Could not remove: ' + (e && e.message ? e.message : e), 'err');
+      if (window.ownerToast) window.ownerToast('Could not remove the device', true);
     }
     renderStatus();
     loadDevices();
@@ -357,21 +372,29 @@
       .order('created_at', { ascending: false })
       .limit(20);
     if (gen !== state.gen) return;
-    if (res.error) { box.innerHTML = '<p class="op-note op-bad">Could not load alerts.</p>'; return; }
+    if (res.error) { box.innerHTML = '<p class="err-text">Could not load alerts.</p>'; return; }
     var rows = res.data || [];
-    if (!rows.length) { box.innerHTML = '<p class="op-note">No alerts yet.</p>'; return; }
+    var openCount = rows.filter(function (a) { return !a.resolved_at; }).length;
+    var cnt = $('op-alert-count');
+    if (cnt) cnt.textContent = openCount ? openCount + ' open' : rows.length ? 'None open' : '';
+    var dot = $('bell-dot');
+    if (dot) dot.hidden = !openCount;
+    var bell = $('bell-btn');
+    if (bell) bell.setAttribute('aria-label', openCount ? 'Recent alerts, ' + openCount + ' open' : 'Recent alerts');
+    if (!rows.length) { box.innerHTML = '<p class="empty">No alerts yet.</p>'; return; }
     box.innerHTML = rows.map(function (a) {
       var sev = ['critical', 'warning', 'info'].indexOf(a.severity) >= 0 ? a.severity : 'warning';
       var open = !a.resolved_at;
       var sub = esc(fmtTime(a.created_at));
       if (!open) sub += ' · resolved ' + esc(fmtTime(a.resolved_at));
-      return '<div class="op-item"><div class="op-item-main">' +
-        '<div class="op-item-title">' + esc(a.title) +
-          '<span class="op-tag op-sev-' + sev + '">' + esc(sev) + '</span>' +
-          '<span class="op-tag ' + (open ? 'op-state-open">Open' : 'op-state-resolved">Resolved') + '</span></div>' +
-        (a.body ? '<div class="op-item-sub">' + esc(a.body) + '</div>' : '') +
-        '<div class="op-item-sub">' + sub + '</div>' +
-      '</div></div>';
+      return '<div class="row" style="align-items:flex-start">' +
+        '<span class="op-sev op-sev-' + sev + '" aria-hidden="true"></span>' +
+        '<div class="row-text"><span class="t m">' + esc(a.title) + '</span>' +
+          (a.body ? '<span class="s">' + esc(a.body) + '</span>' : '') +
+          '<span class="s">' + sub + '</span>' +
+          '<span style="margin-top:4px"><span class="chip ' + (sev === 'critical' ? 'bad' : sev === 'warning' ? 'warn' : '') + '">' + esc(sev.charAt(0).toUpperCase() + sev.slice(1)) + '</span> ' +
+          '<span class="chip ' + (open ? 'bad">Open' : 'good">Resolved') + '</span></span>' +
+        '</div></div>';
     }).join('');
   }
 

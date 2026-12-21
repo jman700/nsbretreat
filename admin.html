@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Admin — NSB Retreat</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>NSB Owner</title>
   <!-- Owner app (installable PWA + web push; see admin-manifest.json, admin-sw.js) -->
   <link rel="manifest" href="/admin-manifest.json">
   <link rel="apple-touch-icon" href="/assets/icons/owner-180.png">
@@ -11,428 +11,600 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="NSB Owner">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="theme-color" content="#2d2926">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#fbf7ec">
   <link rel="stylesheet" href="/css/fonts.css">
   <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
+    /* ════════════════════════════════════════════════════════════════════════
+       NSB Owner — iOS-style app shell. Colour tokens first; everything below
+       reads them. (The js/admin-*.js modules use the same variables.)
+       ════════════════════════════════════════════════════════════════════════ */
     :root {
-      --blush: #f9ece8;
-      --sand: #e8ddd0;
-      --tan: #d4c4b0;
-      --accent: #b8967e;
-      --charcoal: #2d2926;
-      --charcoal-light: #6b6460;
-      --white: #fff;
-      --font-serif: 'Cormorant Garamond', serif;
-      --font-sans: 'Inter', sans-serif;
-      --radius: 14px;
-      --radius-sm: 8px;
-      --shadow: 0 2px 12px rgba(45,41,38,0.08);
-      --shadow-lg: 0 8px 32px rgba(45,41,38,0.14);
+      /* Surfaces */
+      --bg: #fbf7ec;                         /* cream page */
+      --bar-bg: rgba(251, 247, 236, 0.92);   /* translucent tab / nav bars */
+      --card: #ffffff;                       /* cards + grouped lists */
+      --hair: rgba(201, 173, 110, 0.35);     /* champagne hairline around white on cream */
+      --sep: #ecdfbe;                        /* row separators (sand) */
+      --fill: #f3ead3;                       /* secondary fills: tracks, chips */
+      --fill-2: #ecdfbe;                     /* off switches, segmented track on cream */
+      --press: #f6efdc;                      /* row highlight while pressed */
+      /* Text */
+      --label: #2d2926;
+      --label-2: #5c5550;                    /* ≥ 4.5:1 on cream and white */
+      --label-3: #9a9390;                    /* chevrons / decorative only */
+      /* Accent */
+      --tint: #006039;                       /* racing green */
+      --tint-press: #004528;
+      --tint-soft: #e3efe8;
+      --gold: #c9ad6e;                       /* small accents only, never text */
+      --gold-text: #8a6a28;                  /* gold for small labels (5:1 on white) */
+      /* State */
+      --heat: #E2701B;
+      --heat-text: #B4400A;
+      --heat-bg: #FDEDE3;
+      --ok: #006039;
+      --warn-bg: #fff4d6;
+      --warn-text: #7a5600;
+      --red: #b91c1c;
+      --red-bg: #fdecec;
+      /* Type + metrics */
+      --font: -apple-system, BlinkMacSystemFont, 'Inter', 'Helvetica Neue', sans-serif;
+      --mono: ui-monospace, 'SF Mono', Menlo, monospace;
+      --r-card: 20px;
+      --r-group: 14px;
+      --r-tile: 16px;
+      --tabbar-h: 50px;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      /* Legacy names some module CSS still reads */
+      --white: var(--card); --charcoal: var(--label); --charcoal-light: var(--label-2);
+      --accent: var(--tint); --sand: var(--sep); --blush: var(--fill); --tan: var(--fill-2);
+      --font-sans: var(--font); --font-serif: var(--font);
+      --radius: var(--r-group); --radius-sm: 10px; --shadow: none; --shadow-lg: 0 8px 28px rgba(45, 41, 38, 0.14);
     }
 
-    body { font-family: var(--font-sans); background: var(--sand); color: var(--charcoal); min-height: 100vh; }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      font-family: var(--font); background: var(--bg); color: var(--label);
+      min-height: 100vh; min-height: 100dvh; font-size: 17px; line-height: 1.3;
+      -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
+    }
+    body.signed-out { background: var(--card); }
+    a { color: var(--tint); text-decoration: none; }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    [hidden] { display: none !important; }
+    :focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    body.booting #login-wrap, body.booting #dashboard { display: none !important; }
 
-    /* ── Header ── */
-    .admin-header {
-      background: var(--charcoal); color: var(--white);
-      padding: 0 1.5rem; height: 56px;
-      display: flex; align-items: center; justify-content: space-between;
-      position: sticky; top: 0; z-index: 100;
+    /* ── Sign in ─────────────────────────────────────────────────────────── */
+    .signin {
+      min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column;
+      padding: calc(var(--safe-top) + 24px) 28px calc(var(--safe-bottom) + 32px);
+      max-width: 440px; margin: 0 auto;
     }
-    .admin-header-title { font-family: var(--font-serif); font-size: 1.2rem; letter-spacing: 0.02em; }
-    .admin-header-title span {
-      font-family: var(--font-sans); font-size: 0.72rem; text-transform: uppercase;
-      letter-spacing: 0.12em; color: rgba(255,255,255,0.55); display: block; margin-top: 1px;
+    .signin-main { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 28px; padding-bottom: 24px; }
+    .app-tile {
+      width: 88px; height: 88px; border-radius: 22px; display: flex; align-items: center; justify-content: center;
+      background: linear-gradient(160deg, #0a7a4b, var(--tint-press)); box-shadow: 0 10px 30px rgba(0, 96, 57, 0.26);
     }
-    .btn-logout {
-      background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.85);
-      border: 1px solid rgba(255,255,255,0.2); border-radius: var(--radius-sm);
-      padding: 0.4rem 0.875rem; font-family: var(--font-sans); font-size: 0.72rem;
-      text-transform: uppercase; letter-spacing: 0.08em; cursor: pointer; transition: background 0.15s;
+    .signin-head { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+    .signin-head h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.3px; }
+    .signin-head p { font-size: 17px; color: var(--label-2); line-height: 1.35; }
+    .signin-actions { width: 100%; display: flex; flex-direction: column; gap: 12px; padding-top: 12px; }
+    .btn-fill {
+      width: 100%; min-height: 52px; border-radius: 14px; border: none; background: var(--tint); color: #fff;
+      font-size: 17px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 10px;
+      transition: background 0.15s;
     }
-    .btn-logout:hover { background: rgba(255,255,255,0.18); }
-
-    /* ── Login ── */
-    .login-wrap { display: flex; align-items: center; justify-content: center; min-height: calc(100vh - 56px); padding: 2rem 1rem; }
-    .login-card { background: var(--white); border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 2.5rem 2rem; width: 100%; max-width: 400px; }
-    .login-title { font-family: var(--font-serif); font-size: 1.75rem; margin-bottom: 0.375rem; }
-    .login-sub { font-size: 0.85rem; color: var(--charcoal-light); margin-bottom: 2rem; }
-    .login-form { display: flex; flex-direction: column; gap: 1rem; }
-    .login-field { display: flex; flex-direction: column; gap: 0.375rem; }
-    .login-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--charcoal-light); }
-    .login-input {
-      border: 1.5px solid var(--tan); border-radius: var(--radius-sm);
-      padding: 0.75rem 1rem; font-family: var(--font-sans); font-size: 0.9rem;
-      color: var(--charcoal); background: var(--white); outline: none;
-      transition: border-color 0.15s; width: 100%;
-    }
-    .login-input:focus { border-color: var(--accent); }
-    .btn-primary {
-      background: var(--charcoal); color: var(--white); border: none;
-      border-radius: var(--radius-sm); padding: 0.875rem 1.5rem;
-      font-family: var(--font-sans); font-size: 0.85rem; font-weight: 500;
-      letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer;
-      transition: opacity 0.15s; margin-top: 0.5rem;
-    }
-    .btn-primary:hover { opacity: 0.85; }
-    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-fill:hover, .btn-fill:active { background: var(--tint-press); }
+    .btn-fill:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-fill .g-chip { width: 26px; height: 26px; border-radius: 13px; background: #fff; display: inline-flex; align-items: center; justify-content: center; }
+    .btn-plain { width: 100%; min-height: 44px; border: none; background: transparent; color: var(--tint); font-size: 15px; font-weight: 500; }
+    .login-form { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+    .login-form .group { width: 100%; }
     .login-error {
-      display: none; background: rgba(220,53,69,0.08); color: #b91c1c;
-      border: 1.5px solid rgba(220,53,69,0.3); border-radius: var(--radius-sm);
-      padding: 0.75rem 1rem; font-size: 0.875rem; margin-top: 0.5rem;
+      display: none; background: var(--red-bg); color: var(--red); border-radius: 12px;
+      padding: 12px 14px; font-size: 15px; line-height: 1.35; width: 100%;
     }
     .login-error.show { display: block; }
+    .signin-foot { text-align: center; font-size: 13px; color: var(--label-2); line-height: 1.35; }
 
-    /* ── Dashboard ── */
-    .dashboard { display: none; max-width: 900px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
+    /* ── App shell ───────────────────────────────────────────────────────── */
+    .dashboard { display: none; }
     .dashboard.visible { display: block; }
-    .dash-top { margin-bottom: 1.5rem; }
-    .dash-heading { font-family: var(--font-serif); font-size: 1.5rem; }
-    .dash-count { font-size: 0.8rem; color: var(--charcoal-light); margin-top: 4px; }
-
-    /* Feedback list */
-    .feedback-list { display: flex; flex-direction: column; gap: 0.875rem; }
-    .fb-card {
-      background: var(--white); border-radius: var(--radius);
-      box-shadow: var(--shadow); padding: 1.25rem 1.5rem;
-      display: flex; flex-direction: column; gap: 0.5rem;
+    .screen {
+      max-width: 720px; margin: 0 auto;
+      padding: calc(var(--safe-top) + 16px) 16px calc(var(--tabbar-h) + var(--safe-bottom) + 32px);
+      display: flex; flex-direction: column; gap: 14px;
     }
-    .fb-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
-    .fb-guest { font-weight: 600; font-size: 0.9rem; }
-    .fb-date { font-size: 0.72rem; color: var(--charcoal-light); white-space: nowrap; flex-shrink: 0; }
-    .fb-message { font-size: 0.9rem; color: var(--charcoal-light); line-height: 1.65; }
-
-    /* Empty / loading */
-    .dash-empty { display: none; text-align: center; padding: 4rem 1rem; color: var(--charcoal-light); }
-    .dash-empty.show { display: block; }
-    .dash-empty p { font-size: 0.9rem; margin-top: 0.5rem; }
-    .dash-loading { text-align: center; padding: 3rem; color: var(--charcoal-light); font-size: 0.875rem; }
-
-    /* ── Section divider ── */
-    .dash-section { margin-top: 2.5rem; margin-bottom: 1.25rem; }
-    .dash-section-title {
-      font-family: var(--font-serif); font-size: 1.25rem;
-      border-bottom: 1.5px solid var(--tan); padding-bottom: 0.5rem; margin-bottom: 0;
+    .screen.view { padding-top: 0; }
+    .screen > div:empty { display: none; }
+    .stack-14 { display: flex; flex-direction: column; gap: 14px; }
+    @media (prefers-reduced-motion: no-preference) {
+      .screen.push-in { animation: push-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
+      .screen.fade-in { animation: fade-in 0.18s ease-out; }
+      @keyframes push-in { from { transform: translateX(28px); opacity: 0; } to { transform: none; opacity: 1; } }
+      @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
     }
 
-    /* ── Guestbook entries ── */
-    .gb-list { display: flex; flex-direction: column; gap: 0.875rem; }
-    .gb-card {
-      background: var(--white); border-radius: var(--radius);
-      box-shadow: var(--shadow); padding: 1.25rem 1.5rem;
-      display: flex; flex-direction: column; gap: 0.5rem;
+    /* Large title header */
+    .lt-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 0 4px; margin-top: 18px; }
+    .lt-titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .lt-eyebrow { font-size: 13px; font-weight: 600; color: var(--label-2); letter-spacing: 0.2px; text-transform: uppercase; }
+    .lt { font-size: 34px; font-weight: 700; letter-spacing: -0.4px; line-height: 1.15; }
+    .lt::after { content: ''; display: block; width: 28px; height: 2px; border-radius: 1px; background: var(--gold); margin-top: 6px; }
+    .icon-btn {
+      position: relative; width: 44px; height: 44px; flex-shrink: 0; border: none; padding: 4px; border-radius: 22px;
+      background: var(--card); background-clip: content-box; box-shadow: inset 0 0 0 4px var(--bg);
+      display: inline-flex; align-items: center; justify-content: center; color: var(--tint);
     }
-    .gb-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
-    .gb-card-meta { display: flex; flex-direction: column; gap: 2px; }
-    .gb-guest { font-weight: 600; font-size: 0.9rem; }
-    .gb-stay { font-size: 0.72rem; color: var(--charcoal-light); }
-    .gb-date { font-size: 0.72rem; color: var(--charcoal-light); white-space: nowrap; flex-shrink: 0; }
-    .gb-message { font-size: 0.9rem; color: var(--charcoal-light); line-height: 1.65; }
-    .btn-delete {
-      background: rgba(220,53,69,0.08); color: #b91c1c;
-      border: 1px solid rgba(220,53,69,0.25); border-radius: var(--radius-sm);
-      padding: 0.3rem 0.75rem; font-family: var(--font-sans); font-size: 0.72rem;
-      text-transform: uppercase; letter-spacing: 0.08em; cursor: pointer;
-      transition: background 0.15s; flex-shrink: 0; align-self: flex-start;
-    }
-    .btn-delete:hover { background: rgba(220,53,69,0.15); }
-    .btn-hide {
-      background: rgba(107,100,96,0.1); color: var(--charcoal-light);
-      border: 1px solid rgba(107,100,96,0.25); border-radius: var(--radius-sm);
-      padding: 0.3rem 0.75rem; font-family: var(--font-sans); font-size: 0.72rem;
-      text-transform: uppercase; letter-spacing: 0.08em; cursor: pointer;
-      transition: background 0.15s; flex-shrink: 0;
-    }
-    .btn-hide:hover { background: rgba(107,100,96,0.2); }
-    .gb-card.gb-hidden { opacity: 0.55; }
-    .gb-card.gb-hidden .btn-hide { background: rgba(34,197,94,0.1); color: #166534; border-color: rgba(34,197,94,0.3); }
-    .gb-card.gb-hidden .btn-hide:hover { background: rgba(34,197,94,0.2); }
-    .gb-photo-thumb { max-width: 160px; max-height: 120px; border-radius: var(--radius-sm); object-fit: cover; margin-top: 0.625rem; display: block; }
+    .icon-btn::before { content: ''; position: absolute; inset: 4px; border-radius: 18px; border: 1px solid var(--hair); pointer-events: none; }
+    .icon-btn:active { filter: brightness(0.96); }
+    .icon-btn .dot { position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; border-radius: 5px; background: var(--red); border: 2px solid var(--card); }
 
-    @media (max-width: 600px) {
-      .dashboard { padding: 1.5rem 1rem 4rem; }
+    /* Pushed-view navigation bar */
+    .navbar {
+      position: sticky; top: 0; z-index: 20; margin: 0 -16px; padding: var(--safe-top) 8px 0;
+      background: var(--bar-bg); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 0.5px solid var(--sep);
     }
+    .navbar-inner { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; min-height: 44px; }
+    .back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 8px; color: var(--tint); font-size: 17px; border: none; background: none; justify-self: start; max-width: 100%; }
+    .back svg { flex-shrink: 0; }
+    .nav-title { font-size: 17px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
+    .nav-title:focus, .lt:focus { outline: none; }
+    .nav-actions { justify-self: end; display: flex; align-items: center; }
+    .nav-btn { min-height: 44px; min-width: 44px; padding: 0 8px; border: none; background: none; color: var(--tint); font-size: 17px; display: inline-flex; align-items: center; justify-content: center; }
+    .nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .view-intro { font-size: 13px; color: var(--label-2); padding: 0 16px; line-height: 1.4; margin-top: 4px; }
 
-    /* ── Guest Links ── */
-    .gl-toolbar { display: flex; justify-content: flex-end; margin-bottom: 1rem; }
-    .btn-new-link {
-      background: var(--charcoal); color: var(--white); border: none;
-      border-radius: var(--radius-sm); padding: 0.5rem 1.125rem;
-      font-family: var(--font-sans); font-size: 0.78rem; font-weight: 500;
-      text-transform: uppercase; letter-spacing: 0.08em; cursor: pointer;
-      transition: opacity 0.15s;
+    /* Tab bar */
+    .tabbar {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+      background: var(--bar-bg); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+      border-top: 0.5px solid var(--fill-2); padding-bottom: var(--safe-bottom);
     }
-    .btn-new-link:hover { opacity: 0.85; }
-    .gl-create-form {
-      background: var(--white); border-radius: var(--radius);
-      box-shadow: var(--shadow); padding: 1.25rem 1.5rem;
-      margin-bottom: 1rem; display: none;
+    .tabbar-inner { max-width: 520px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); height: var(--tabbar-h); padding: 0 12px; }
+    .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; font-weight: 500; color: var(--label-2); letter-spacing: 0.1px; }
+    .tab svg { width: 25px; height: 25px; }
+    .tab[aria-current="page"] { color: var(--tint); font-weight: 600; }
+    @media (min-width: 700px) { .tabbar { padding-bottom: max(var(--safe-bottom), 6px); } .tab { flex-direction: row; gap: 6px; font-size: 12px; } .tab svg { width: 22px; height: 22px; } }
+
+    /* ── Building blocks ─────────────────────────────────────────────────── */
+    .section { display: flex; flex-direction: column; gap: 6px; }
+    .section-h { font-size: 13px; font-weight: 600; color: var(--label-2); padding: 0 16px; text-transform: uppercase; letter-spacing: 0.3px; }
+    .footnote { font-size: 13px; color: var(--label-2); padding: 2px 16px 0; line-height: 1.4; }
+    .footnote.err, .msg-err { color: var(--red); }
+    .footnote.ok, .msg-ok { color: var(--ok); }
+    .card { background: var(--card); border: 1px solid var(--hair); border-radius: var(--r-card); padding: 16px; }
+    .group { background: var(--card); border: 1px solid var(--hair); border-radius: var(--r-group); overflow: hidden; }
+    .row {
+      position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px;
+      padding: 10px 16px; border: none; background: transparent; color: var(--label); text-align: left; font-size: 17px;
+      text-decoration: none;
     }
-    .gl-create-form.show { display: block; }
-    .gl-form-row { display: flex; gap: 0.75rem; align-items: flex-end; flex-wrap: wrap; margin-bottom: 0.875rem; }
-    .gl-field { display: flex; flex-direction: column; gap: 0.375rem; flex: 1; min-width: 180px; }
-    .gl-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--charcoal-light); }
-    .gl-input {
-      border: 1.5px solid var(--tan); border-radius: var(--radius-sm);
-      padding: 0.625rem 0.875rem; font-family: var(--font-sans); font-size: 0.875rem;
-      color: var(--charcoal); background: var(--white); outline: none;
-      transition: border-color 0.15s; width: 100%;
+    .group > * + *::before, .group > .row-wrap + .row-wrap::before {
+      content: ''; position: absolute; top: 0; left: 16px; right: 0; border-top: 0.5px solid var(--sep); pointer-events: none;
     }
-    .gl-input:focus { border-color: var(--accent); }
-    .gl-table-wrap { overflow-x: auto; }
-    .gl-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-    .gl-table th {
-      font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.1em;
-      color: var(--charcoal-light); border-bottom: 1.5px solid var(--tan);
-      padding: 0.5rem 0.875rem; text-align: left; white-space: nowrap;
+    .group.icons > * + *::before { left: 58px; }
+    .group > * { position: relative; }
+    a.row:active, button.row:active, .row-link:active { background: var(--press); }
+    @media (hover: hover) { a.row:hover, button.row:hover, .row-link:hover { background: #fdfaf2; } }
+    .row-title { flex: 1; min-width: 0; }
+    .row-value { color: var(--label-2); font-size: 17px; text-align: right; white-space: nowrap; }
+    .row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    .row-text .t { font-size: 17px; overflow-wrap: anywhere; }
+    .row-text .t.m { font-size: 15px; font-weight: 500; }
+    .row-text .s { font-size: 13px; color: var(--label-2); line-height: 1.35; overflow-wrap: anywhere; }
+    .row-trail { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; flex-shrink: 0; text-align: right; }
+    .row-trail .t { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .row-trail .s { font-size: 13px; color: var(--label-2); font-variant-numeric: tabular-nums; }
+    .chev { flex-shrink: 0; color: var(--label-3); }
+    .row.tint { color: var(--tint); }
+    .row.destructive { color: var(--red); justify-content: center; text-align: center; }
+    .row:disabled { opacity: 0.5; cursor: not-allowed; }
+    .ricon { width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: #fff; }
+    .ricon svg { width: 17px; height: 17px; }
+    .ri-green { background: var(--tint); } .ri-gold { background: #a8873f; } .ri-heat { background: var(--heat); }
+    .ri-dark { background: #4a4440; } .ri-plum { background: #7d4e7a; } .ri-blue { background: #2f6690; } .ri-red { background: var(--red); }
+    .row-wrap { position: relative; display: flex; align-items: center; }
+    .row-link { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 0 10px 16px; min-height: 44px; color: var(--label); }
+    .row-wrap > .sw { margin: 0 16px 0 12px; }
+
+    /* Inputs inside grouped rows */
+    .field-row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 16px; }
+    .field-row > label:not(.sw), .field-row .lbl { flex: 1; min-width: 0; font-size: 17px; }
+    .field-row > .row-text { flex: 1; }
+    .field-row.stack { flex-direction: column; align-items: stretch; gap: 4px; padding: 10px 16px; }
+    .field-row.stack > label { font-size: 13px; color: var(--label-2); font-weight: 600; }
+    .in-val {
+      border: none; background: transparent; text-align: right; color: var(--label-2); font-size: 17px;
+      min-height: 36px; padding: 0 2px; min-width: 0; width: 7.5em; font-variant-numeric: tabular-nums;
+      -webkit-appearance: none; appearance: none;
     }
-    .gl-table td { padding: 0.875rem 0.875rem; border-bottom: 1px solid var(--sand); vertical-align: top; }
-    .gl-table tr.gl-expired td { opacity: 0.55; }
-    .gl-exp-past { color: #b91c1c; font-size: 0.82rem; }
-    .gl-exp-ok { font-size: 0.82rem; }
-    .gl-url-text { font-family: monospace; font-size: 0.75rem; color: var(--charcoal-light); word-break: break-all; }
-    .gl-actions { display: flex; gap: 0.375rem; flex-wrap: wrap; }
-    .btn-gl {
-      border-radius: var(--radius-sm); padding: 0.3rem 0.7rem;
-      font-family: var(--font-sans); font-size: 0.72rem;
-      text-transform: uppercase; letter-spacing: 0.08em; cursor: pointer; transition: background 0.15s;
+    .in-val:focus { outline: none; color: var(--tint); }
+    .in-val:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; border-radius: 6px; }
+    .in-val[type="time"], .in-val[type="date"], .in-val[type="datetime-local"] { width: auto; }
+    .in-val[type="time"]::-webkit-date-and-time-value, .in-val[type="date"]::-webkit-date-and-time-value { text-align: right; }
+    .in-unit { color: var(--label-2); font-size: 17px; margin-left: -8px; }
+    .in-text {
+      width: 100%; min-height: 44px; border: 1px solid var(--fill-2); border-radius: 10px; background: #fff;
+      padding: 8px 12px; font-size: 16px; color: var(--label);
     }
-    .btn-gl-copy { background: rgba(107,100,96,0.1); color: var(--charcoal-light); border: 1px solid rgba(107,100,96,0.25); }
-    .btn-gl-copy:hover { background: rgba(107,100,96,0.2); }
-    .btn-gl-edit { background: rgba(184,150,126,0.12); color: var(--accent); border: 1px solid rgba(184,150,126,0.3); }
-    .btn-gl-edit:hover { background: rgba(184,150,126,0.22); }
-    .btn-gl-del { background: rgba(220,53,69,0.08); color: #b91c1c; border: 1px solid rgba(220,53,69,0.25); }
-    .btn-gl-del:hover { background: rgba(220,53,69,0.16); }
-    .gl-edit-row { display: none; margin-top: 0.5rem; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+    .in-text:focus { outline: none; border-color: var(--tint); box-shadow: 0 0 0 3px rgba(0, 96, 57, 0.15); }
+
+    /* Switch (real checkbox, iOS look) */
+    .sw { position: relative; display: inline-block; width: 51px; height: 31px; flex: 0 0 51px; }
+    .sw input { position: absolute; inset: -7px -2px; width: calc(100% + 4px); height: calc(100% + 14px); margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
+    .sw span { position: absolute; inset: 0; border-radius: 16px; background: var(--fill-2); transition: background 0.2s; pointer-events: none; }
+    .sw span::after { content: ''; position: absolute; left: 2px; top: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,0.2), 0 0 0 0.5px rgba(0,0,0,0.04); transition: transform 0.2s; }
+    .sw input:checked + span { background: var(--tint); }
+    .sw input:checked + span::after { transform: translateX(20px); }
+    .sw input:disabled { cursor: not-allowed; }
+    .sw input:disabled + span { opacity: 0.5; }
+    .sw input:focus-visible + span { outline: 2px solid var(--tint); outline-offset: 2px; }
+    .sw.dry input:checked + span { background: #b98a12; }
+    @media (prefers-reduced-motion: reduce) { .sw span, .sw span::after { transition: none; } }
+
+    /* Segmented control */
+    .seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); background: var(--fill-2); border-radius: 9px; padding: 2px; gap: 2px; }
+    .card .seg { background: var(--fill); }
+    .seg button { position: relative; border: none; background: transparent; border-radius: 7px; font-size: 13px; font-weight: 500; color: var(--label); padding: 6px 12px; min-height: 30px; }
+    .seg button::after { content: ''; position: absolute; left: 0; right: 0; top: -7px; bottom: -7px; }
+    .seg button[aria-pressed="true"] { background: var(--tint); color: #fff; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.12); }
+
+    /* Tiles + pills */
+    .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .tiles.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tile { background: var(--card); border: 1px solid var(--hair); border-radius: var(--r-tile); padding: 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .tile-l { font-size: 12px; font-weight: 600; color: var(--label-2); }
+    .tile-v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tile-v.muted { color: var(--label-2); }
+    .tile-v.good { color: var(--ok); }
+    .tile-v.heat { color: var(--heat-text); }
+    .tile-s { font-size: 12px; color: var(--label-2); line-height: 1.3; }
+    .pill { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; padding: 5px 10px; border-radius: 999px; white-space: nowrap; background: var(--fill); color: var(--label-2); }
+    .pill.heat { background: var(--heat-bg); color: var(--heat-text); }
+    .pill.good { background: var(--tint-soft); color: var(--tint); }
+    .pill.warn { background: var(--warn-bg); color: var(--warn-text); }
+    .pill.bad { background: var(--red-bg); color: var(--red); }
+    .chip { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: var(--fill); color: var(--label-2); white-space: nowrap; }
+    .chip.heat { background: var(--heat-bg); color: var(--heat-text); }
+    .chip.good { background: var(--tint-soft); color: var(--tint); }
+    .chip.bad { background: var(--red-bg); color: var(--red); }
+    .chip.warn { background: var(--warn-bg); color: var(--warn-text); }
+    .bar { height: 6px; border-radius: 3px; background: var(--fill); overflow: hidden; }
+    .bar > i { display: block; height: 100%; border-radius: 3px; background: var(--tint); }
+    .banner { border-radius: var(--r-group); padding: 12px 14px; font-size: 15px; line-height: 1.4; display: flex; gap: 10px; align-items: flex-start; }
+    .banner strong { font-weight: 600; }
+    .banner.warn { background: var(--warn-bg); color: var(--warn-text); }
+    .banner.bad { background: var(--red-bg); color: #8f1515; }
+    .banner.info { background: var(--card); border: 1px solid var(--hair); color: var(--label); }
+    .empty { text-align: center; color: var(--label-2); font-size: 15px; padding: 28px 16px; line-height: 1.45; }
+    .dash-loading { color: var(--label-2); font-size: 15px; padding: 20px 16px; text-align: center; }
+    .err-text { color: var(--red); font-size: 15px; padding: 12px 16px; }
+
+    /* Small action buttons in rows / cards */
+    .btn-sm {
+      min-height: 36px; padding: 0 14px; border-radius: 18px; border: none; font-size: 15px; font-weight: 600;
+      background: var(--fill); color: var(--tint); display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      position: relative;
+    }
+    .btn-sm::after { content: ''; position: absolute; inset: -4px 0; }
+    .btn-sm.red { color: var(--red); background: var(--red-bg); }
+    .btn-sm.fill { background: var(--tint); color: #fff; }
+    .btn-sm:disabled { opacity: 0.45; cursor: not-allowed; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .actions-bar { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-top: 0.5px solid var(--sep); }
+    .actions-bar button { min-height: 44px; border: none; background: transparent; font-size: 15px; font-weight: 500; color: var(--tint); }
+    .actions-bar button + button { border-left: 0.5px solid var(--sep); }
+    .group > .actions-bar::before { display: none; }
+    .actions-bar button.red { color: var(--red); }
+    .actions-bar button:active { background: var(--press); }
+
+    /* Toast */
+    .toast {
+      position: fixed; left: 50%; bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 16px); z-index: 200;
+      transform: translate(-50%, 12px); opacity: 0; pointer-events: none; max-width: calc(100vw - 32px);
+      background: rgba(45, 41, 38, 0.92); color: #fff; padding: 10px 18px; border-radius: 999px; font-size: 15px; font-weight: 500;
+      transition: opacity 0.2s, transform 0.2s; text-align: center;
+    }
+    .op-msg:empty { display: none; }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    .toast.err { background: var(--red); }
+    @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+
+    /* ── Guests: feedback / guestbook ───────────────────────────────────── */
+    .entry { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; }
+    .entry-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    .entry-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+    .entry-date { font-size: 13px; color: var(--label-2); white-space: nowrap; }
+    .entry-msg { font-size: 15px; line-height: 1.45; color: #3d3733; overflow-wrap: anywhere; }
+    .entry-meta { font-size: 13px; color: var(--label-2); }
+    .entry.is-hidden .entry-name, .entry.is-hidden .entry-msg, .entry.is-hidden img { opacity: 0.5; }
+    .gb-photo-thumb { max-width: 160px; max-height: 120px; border-radius: 10px; object-fit: cover; display: block; margin-top: 4px; }
+    .gb-entry .actions-bar { margin: 4px -16px -14px; }
+
+    /* Guest links */
+    .gl-url-text { font-family: var(--mono); font-size: 12px; color: var(--label-2); word-break: break-all; }
+    .gl-edit-row { display: none; padding: 0 16px 12px; gap: 8px; align-items: center; flex-wrap: wrap; }
     .gl-edit-row.show { display: flex; }
-    .gl-input-sm {
-      border: 1.5px solid var(--tan); border-radius: var(--radius-sm);
-      padding: 0.4rem 0.625rem; font-family: var(--font-sans); font-size: 0.8rem;
-      color: var(--charcoal); outline: none; transition: border-color 0.15s;
-    }
-    .gl-input-sm:focus { border-color: var(--accent); }
-    /* ── Photo Booth gallery ── */
-    .pb-toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem; }
-    .btn-pb-refresh {
-      background: rgba(107,100,96,0.1); color: var(--charcoal-light);
-      border: 1px solid rgba(107,100,96,0.25); border-radius: var(--radius-sm);
-      padding: 0.4rem 0.875rem; font-size: 0.75rem; font-family: var(--font-sans);
-      text-transform: uppercase; letter-spacing: 0.08em; cursor: pointer;
-    }
-    .btn-pb-refresh:hover { background: rgba(107,100,96,0.18); }
-    .pb-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-      gap: 0.75rem;
-    }
-    .pb-thumb-card {
-      background: var(--white); border-radius: var(--radius-sm);
-      box-shadow: var(--shadow); overflow: hidden; position: relative;
-      display: flex; flex-direction: column;
-    }
-    .pb-thumb-link { display: block; aspect-ratio: 3/4; overflow: hidden; }
-    .pb-thumb-link img {
-      width: 100%; height: 100%; object-fit: cover;
-      transition: transform 0.2s; display: block;
-    }
-    .pb-thumb-link:hover img { transform: scale(1.04); }
-    .pb-thumb-footer {
-      padding: 0.4rem 0.5rem; display: flex; align-items: center;
-      justify-content: space-between; gap: 0.25rem;
-    }
-    .pb-thumb-date { font-size: 0.68rem; color: var(--charcoal-light); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .pb-thumb-actions { display: flex; gap: 0.25rem; flex-shrink: 0; }
-    .btn-pb-dl, .btn-pb-del {
-      border: none; cursor: pointer; border-radius: 4px;
-      padding: 0.25rem 0.4rem; font-size: 0.68rem; font-family: var(--font-sans);
-    }
-    .btn-pb-dl { background: rgba(184,150,126,0.12); color: var(--accent); }
-    .btn-pb-dl:hover { background: rgba(184,150,126,0.22); }
-    .btn-pb-del { background: rgba(220,53,69,0.08); color: #b91c1c; }
-    .btn-pb-del:hover { background: rgba(220,53,69,0.18); }
+    .gl-edit-row .in-text { flex: 1 1 200px; width: auto; }
+    .gl-create-form { display: none; }
+    .gl-create-form.show { display: flex; }
+    .exp-past { color: var(--red); }
+    details.collapse > summary { list-style: none; cursor: pointer; }
+    details.collapse > summary::-webkit-details-marker { display: none; }
+    details.collapse > summary .chev { transition: transform 0.2s; }
+    details.collapse[open] > summary .chev { transform: rotate(90deg); }
+    details.collapse .expired-list { margin-top: 8px; display: flex; flex-direction: column; gap: 12px; }
+    .gl-expired .entry-name { color: var(--label-2); }
 
-    .gl-copy-flash {
-      position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%);
-      background: var(--charcoal); color: var(--white);
-      padding: 0.5rem 1.25rem; border-radius: 999px;
-      font-size: 0.82rem; opacity: 0; pointer-events: none;
-      transition: opacity 0.2s;
-    }
-    .gl-copy-flash.show { opacity: 1; }
+    /* Photo booth */
+    .pb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+    .pb-thumb-card { background: var(--card); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+    .pb-thumb-link { display: block; aspect-ratio: 3 / 4; overflow: hidden; background: var(--fill); }
+    .pb-thumb-link img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .pb-thumb-date { font-size: 12px; color: var(--label-2); padding: 8px 10px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pb-thumb-card .actions-bar a, .pb-thumb-card .actions-bar button { min-height: 44px; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 500; border: none; background: none; }
+    .pb-thumb-card .actions-bar a + button { border-left: 0.5px solid var(--sep); }
 
-    /* ── Pool & Spa Heating ── */
-    .heat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.875rem; margin-top: 0.875rem; }
-    .heat-card { background: var(--white); border-radius: var(--radius); box-shadow: var(--shadow); padding: 1.1rem 1.25rem; }
-    .heat-card-label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.09em; color: var(--charcoal-light); }
-    .heat-card-value { font-family: var(--font-serif); font-size: 1.7rem; margin-top: 0.25rem; }
-    .heat-card-sub { font-size: 0.72rem; color: var(--charcoal-light); margin-top: 0.15rem; }
-    .heat-subtitle { font-family: var(--font-serif); font-size: 1.05rem; margin: 1.75rem 0 0.6rem; }
-    .heat-table { width: 100%; border-collapse: collapse; background: var(--white); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); font-size: 0.82rem; }
-    .heat-table th, .heat-table td { padding: 0.6rem 0.75rem; text-align: left; border-bottom: 1px solid var(--sand); white-space: nowrap; }
-    .heat-table th { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--charcoal-light); background: var(--blush); }
-    .heat-table tr:last-child td { border-bottom: none; }
-    .heat-badge { display: inline-block; padding: 0.12rem 0.5rem; border-radius: 999px; font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
-    .heat-badge.spa { background: #e7d3c8; color: #7a4a2c; }
-    .heat-badge.pool { background: #cfe0e8; color: #2c5a72; }
-    .heat-bill-input { width: 5.5rem; border: 1.5px solid var(--tan); border-radius: var(--radius-sm); padding: 0.3rem 0.45rem; font-family: var(--font-sans); font-size: 0.8rem; color: var(--charcoal); background: var(--white); }
-    .heat-bill-input:focus { outline: none; border-color: var(--accent); }
-    .heat-live { color: var(--accent); font-weight: 600; }
-    .heat-scroll { overflow-x: auto; }
-    .heat-pager { display: flex; align-items: center; justify-content: center; gap: 1rem; margin-top: 0.75rem; }
-    .heat-pager-info { font-size: 0.78rem; color: var(--charcoal-light); white-space: nowrap; }
-    .btn-pb-refresh:disabled { opacity: 0.4; cursor: not-allowed; }
-
-    /* ── Google sign-in ── */
-    .login-divider { display: flex; align-items: center; gap: 0.75rem; margin: 1.25rem 0 1rem; color: var(--charcoal-light); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; }
-    .login-divider::before, .login-divider::after { content: ''; flex: 1; height: 1px; background: var(--tan); }
-    .btn-google { display: flex; align-items: center; justify-content: center; gap: 0.625rem; width: 100%; background: var(--white); color: var(--charcoal); border: 1.5px solid var(--tan); border-radius: var(--radius-sm); padding: 0.75rem 1rem; font-family: var(--font-sans); font-size: 0.9rem; font-weight: 500; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
-    .btn-google:hover { border-color: var(--accent); background: var(--blush); }
+    /* Heating (spa & pool sessions) */
+    .heat-badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; text-transform: capitalize; }
+    .heat-badge.spa { background: #f3e3ef; color: #6e3a66; }
+    .heat-badge.pool { background: var(--tint-soft); color: var(--tint); }
+    .heat-live { color: var(--heat-text); font-weight: 600; }
+    .month-card { display: flex; flex-direction: column; gap: 10px; }
+    .month-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    .month-name { font-size: 17px; font-weight: 600; }
+    .month-total { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .month-meta { font-size: 13px; color: var(--label-2); line-height: 1.4; }
+    .bill-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .bill-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--label-2); min-width: 0; }
+    .heat-bill-input { width: 100%; min-width: 0; min-height: 40px; border: 1px solid var(--fill-2); border-radius: 10px; padding: 6px 10px; font-size: 16px; color: var(--label); background: #fff; font-variant-numeric: tabular-nums; }
+    .heat-bill-input:focus { outline: none; border-color: var(--tint); box-shadow: 0 0 0 3px rgba(0, 96, 57, 0.15); }
+    .heat-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; }
+    .heat-pager-info { font-size: 13px; color: var(--label-2); text-align: center; }
+    .log-alert { color: var(--heat-text); font-weight: 600; }
   </style>
 </head>
-<body>
+<body class="booting">
 
-  <header class="admin-header">
-    <div class="admin-header-title">
-      NSB Retreat
-      <span>Admin Dashboard</span>
+  <!-- ══════════════ Sign in ══════════════ -->
+  <div class="signin" id="login-wrap">
+    <div class="signin-main">
+      <div class="app-tile" aria-hidden="true">
+        <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16c2 0 2-1.5 4-1.5s2 1.5 4 1.5 2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5M2 20c2 0 2-1.5 4-1.5s2 1.5 4 1.5 2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5M8 12V5a2 2 0 0 1 4 0M16 12V5a2 2 0 0 0-4 0M8 8h8"/></svg>
+      </div>
+      <div class="signin-head">
+        <h1>NSB Owner</h1>
+        <p>Pool, stays and guests for<br>The New Smyrna Beach Retreat</p>
+      </div>
+      <div class="signin-actions">
+        <button type="button" class="btn-fill" id="btn-google" onclick="signInWithGoogle()">
+          <span class="g-chip" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 48 48">
+              <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+              <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+              <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+              <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+            </svg>
+          </span>
+          Continue with Google
+        </button>
+        <button type="button" class="btn-plain" id="btn-show-email" aria-expanded="false" aria-controls="login-form">Use email and password</button>
+        <form class="login-form" id="login-form" novalidate hidden>
+          <div class="group">
+            <div class="field-row">
+              <label for="login-email" class="sr-only">Email</label>
+              <input class="in-val" style="text-align:left;width:100%;color:var(--label)" type="email" id="login-email" autocomplete="email" placeholder="Email" inputmode="email">
+            </div>
+            <div class="field-row">
+              <label for="login-password" class="sr-only">Password</label>
+              <input class="in-val" style="text-align:left;width:100%;color:var(--label)" type="password" id="login-password" autocomplete="current-password" placeholder="Password">
+            </div>
+          </div>
+          <button type="submit" class="btn-fill" id="login-btn">Sign In</button>
+        </form>
+        <div class="login-error" id="login-error" role="alert">Invalid email or password.</div>
+        <div class="login-error" id="login-notauth" role="alert">This account isn&rsquo;t authorized for admin access.</div>
+      </div>
     </div>
-    <button class="btn-logout" id="btn-logout" style="display:none">Log Out</button>
-  </header>
-
-  <!-- Login -->
-  <div class="login-wrap" id="login-wrap">
-    <div class="login-card">
-      <h1 class="login-title">Admin Login</h1>
-      <p class="login-sub">NSB Retreat &middot; Guest Feedback</p>
-      <form class="login-form" id="login-form" novalidate>
-        <div class="login-field">
-          <label class="login-label" for="login-email">Email</label>
-          <input class="login-input" type="email" id="login-email" autocomplete="email" placeholder="you@example.com">
-        </div>
-        <div class="login-field">
-          <label class="login-label" for="login-password">Password</label>
-          <input class="login-input" type="password" id="login-password" autocomplete="current-password" placeholder="••••••••">
-        </div>
-        <button type="submit" class="btn-primary" id="login-btn">Sign In</button>
-        <div class="login-error" id="login-error">Invalid email or password.</div>
-      </form>
-      <div class="login-divider"><span>or</span></div>
-      <button type="button" class="btn-google" id="btn-google" onclick="signInWithGoogle()">
-        <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
-          <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
-          <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
-          <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
-          <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
-        </svg>
-        Sign in with Google
-      </button>
-      <div class="login-error" id="login-notauth">This account isn&rsquo;t authorized for admin access.</div>
-    </div>
+    <p class="signin-foot">For the owners only. Guests use the house guide.</p>
   </div>
 
-  <!-- Dashboard -->
+  <!-- ══════════════ Signed-in app ══════════════ -->
   <div class="dashboard" id="dashboard">
 
-    <!-- Pool temperatures + heating per stay (js/admin-charts.js) -->
-    <div class="dash-section">
-      <h2 class="dash-section-title">Pool Temperatures</h2>
-    </div>
-    <div id="owner-charts"><div class="dash-loading">Loading&hellip;</div></div>
-
-    <!-- Stays & pool-heat automation (js/admin-stays.js) -->
-    <div class="dash-section">
-      <h2 class="dash-section-title">Stays &amp; Pool Heating Automation</h2>
-    </div>
-    <div id="owner-stays"><div class="dash-loading">Loading&hellip;</div></div>
-
-    <!-- Owner app: notifications + install (js/admin-push.js) -->
-    <div class="dash-section">
-      <h2 class="dash-section-title">Owner App &amp; Notifications</h2>
-    </div>
-    <div id="owner-push"><div class="dash-loading">Loading&hellip;</div></div>
-
-    <!-- Guest Feedback -->
-    <div class="dash-top" style="margin-top:2.5rem">
-      <h2 class="dash-heading">Guest Feedback</h2>
-      <p class="dash-count" id="dash-count">Loading&hellip;</p>
-    </div>
-    <div class="feedback-list" id="feedback-list">
-      <div class="dash-loading">Loading&hellip;</div>
-    </div>
-    <div class="dash-empty" id="dash-empty">
-      <p>&#9675;</p>
-      <p>No feedback yet.</p>
-    </div>
-
-    <!-- Guestbook -->
-    <div class="dash-section">
-      <h2 class="dash-section-title">Guestbook</h2>
-    </div>
-    <p class="dash-count" id="gb-count">Loading&hellip;</p>
-    <div class="gb-list" id="gb-list" style="margin-top:0.875rem">
-      <div class="dash-loading">Loading&hellip;</div>
-    </div>
-    <div class="dash-empty" id="gb-empty">
-      <p>&#9675;</p>
-      <p>No guestbook entries yet.</p>
-    </div>
-
-    <!-- Guest Links -->
-    <div class="dash-section">
-      <h2 class="dash-section-title">Guest Links</h2>
-    </div>
-    <div class="gl-toolbar">
-      <button class="btn-new-link" id="btn-new-link" onclick="toggleCreateForm()">+ New Link</button>
-    </div>
-    <div class="gl-create-form" id="gl-create-form">
-      <div class="gl-form-row">
-        <div class="gl-field">
-          <label class="gl-label" for="gl-new-label">Label</label>
-          <input class="gl-input" type="text" id="gl-new-label" placeholder="e.g. Smith Family June 2026">
+    <!-- ─────────── Pool ─────────── -->
+    <main class="screen" data-route="pool" data-title="Pool" hidden>
+      <header class="lt-head">
+        <div class="lt-titles">
+          <span class="lt-eyebrow" id="pool-date"></span>
+          <h1 class="lt" tabindex="-1">Pool</h1>
         </div>
-        <div class="gl-field">
-          <label class="gl-label" for="gl-new-expires">Expires (checkout date &amp; time)</label>
-          <input class="gl-input" type="datetime-local" id="gl-new-expires">
+        <a class="icon-btn" href="#settings/alerts" aria-label="Recent alerts" id="bell-btn">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          <span class="dot" id="bell-dot" hidden></span>
+        </a>
+      </header>
+      <!-- hero, tiles, chart (js/admin-charts.js) -->
+      <div id="owner-charts" class="stack-14"><div class="dash-loading">Loading&hellip;</div></div>
+      <!-- coming-up plan (js/admin-stays.js) -->
+      <div id="owner-plan" class="stack-14"></div>
+      <!-- heating per stay (js/admin-charts.js) -->
+      <div id="owner-heat-stays" class="stack-14"></div>
+    </main>
+
+    <!-- ─────────── Stays ─────────── -->
+    <main class="screen" data-route="stays" data-title="Stays" hidden>
+      <header class="lt-head">
+        <h1 class="lt" tabindex="-1">Stays</h1>
+        <a class="icon-btn" href="#stays/add" aria-label="Add direct booking" id="os-add-open">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </a>
+      </header>
+      <div id="owner-stays" class="stack-14"><div class="dash-loading">Loading&hellip;</div></div>
+    </main>
+
+    <section class="screen view" data-route="stays/add" data-title="Add Booking" data-parent="stays" hidden><div id="owner-add" class="stack-14"></div></section>
+    <section class="screen view" data-route="stays/stay" data-title="Stay" data-parent="stays" hidden><div id="owner-stay-detail" class="stack-14"></div></section>
+    <section class="screen view" data-route="stays/plan" data-title="Heating Plan" data-parent="stays" hidden><div id="owner-plan-full" class="stack-14"><div class="dash-loading">Loading&hellip;</div></div></section>
+    <section class="screen view" data-route="stays/log" data-title="Automation Log" data-parent="stays" hidden
+             data-action='<button type="button" class="nav-btn" id="os-refresh">Refresh</button>'><div id="owner-log" class="stack-14"><div class="dash-loading">Loading&hellip;</div></div></section>
+
+    <!-- ─────────── Guests ─────────── -->
+    <main class="screen" data-route="guests" data-title="Guests" hidden>
+      <header class="lt-head"><h1 class="lt" tabindex="-1">Guests</h1></header>
+      <nav class="group icons" aria-label="Guest pages">
+        <a class="row" href="#guests/feedback">
+          <span class="ricon ri-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+          <span class="row-title">Feedback</span><span class="row-value" id="fb-row-count"></span>
+          <svg class="chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg>
+        </a>
+        <a class="row" href="#guests/guestbook">
+          <span class="ricon ri-plum"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg></span>
+          <span class="row-title">Guestbook</span><span class="row-value" id="gb-row-count"></span>
+          <svg class="chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg>
+        </a>
+        <a class="row" href="#guests/links">
+          <span class="ricon ri-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></span>
+          <span class="row-title">Guest links</span><span class="row-value" id="gl-row-count"></span>
+          <svg class="chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg>
+        </a>
+        <a class="row" href="#guests/photos">
+          <span class="ricon ri-gold"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
+          <span class="row-title">Photo booth</span><span class="row-value" id="pb-row-count"></span>
+          <svg class="chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg>
+        </a>
+      </nav>
+
+      <section class="section" aria-labelledby="fb-latest-h">
+        <h2 class="section-h" id="fb-latest-h">Latest feedback</h2>
+        <div class="group" id="fb-latest"><div class="dash-loading">Loading&hellip;</div></div>
+      </section>
+
+      <section class="section" aria-labelledby="heat-summary-h">
+        <h2 class="section-h" id="heat-summary-h">Spa &amp; heating</h2>
+        <div class="tiles" id="heat-summary"><div class="dash-loading" style="grid-column:1/-1">Loading&hellip;</div></div>
+        <div class="group" style="margin-top:4px">
+          <a class="row" href="#guests/heating">
+            <span class="row-title">Sessions &amp; safety log</span>
+            <svg class="chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg>
+          </a>
         </div>
+      </section>
+    </main>
+
+    <section class="screen view" data-route="guests/feedback" data-title="Feedback" data-parent="guests" hidden>
+      <p class="view-intro" id="dash-count">Loading&hellip;</p>
+      <div class="group" id="feedback-list"><div class="dash-loading">Loading&hellip;</div></div>
+      <div class="empty" id="dash-empty" hidden>No feedback yet.</div>
+    </section>
+
+    <section class="screen view" data-route="guests/guestbook" data-title="Guestbook" data-parent="guests" hidden>
+      <p class="view-intro" id="gb-count">Loading&hellip;</p>
+      <div style="display:flex;flex-direction:column;gap:12px" id="gb-list"><div class="dash-loading">Loading&hellip;</div></div>
+      <div class="empty" id="gb-empty" hidden>No guestbook entries yet.</div>
+    </section>
+
+    <section class="screen view" data-route="guests/links" data-title="Guest Links" data-parent="guests" hidden
+             data-action='<button type="button" class="nav-btn" id="btn-new-link" aria-label="New guest link" aria-controls="gl-create-form" onclick="toggleCreateForm()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>'>
+      <p class="view-intro">Private links to the house guide for a stay. They stop working after the expiry time.</p>
+      <section class="section gl-create-form" id="gl-create-form" aria-labelledby="gl-new-h">
+        <h2 class="section-h" id="gl-new-h">New link</h2>
+        <div class="group">
+          <div class="field-row stack">
+            <label for="gl-new-label">Label</label>
+            <input class="in-text" type="text" id="gl-new-label" placeholder="e.g. Smith Family June 2026">
+          </div>
+          <div class="field-row stack">
+            <label for="gl-new-expires">Expires (checkout date &amp; time)</label>
+            <input class="in-text" type="datetime-local" id="gl-new-expires">
+          </div>
+          <div class="actions-bar">
+            <button type="button" onclick="toggleCreateForm()">Cancel</button>
+            <button type="button" onclick="createToken()" style="font-weight:600">Create link</button>
+          </div>
+        </div>
+      </section>
+      <div id="gl-list" style="display:flex;flex-direction:column;gap:14px"><div class="dash-loading">Loading&hellip;</div></div>
+    </section>
+
+    <section class="screen view" data-route="guests/photos" data-title="Photo Booth" data-parent="guests" hidden
+             data-action='<button type="button" class="nav-btn" onclick="loadPhotobooth()">Refresh</button>'>
+      <p class="view-intro" id="pb-count"></p>
+      <div id="pb-grid" class="pb-grid"><div class="dash-loading">Loading&hellip;</div></div>
+      <div class="empty" id="pb-empty" hidden>No photos yet. Photos appear here as guests take them.</div>
+    </section>
+
+    <section class="screen view" data-route="guests/heating" data-title="Spa &amp; Heating" data-parent="guests" hidden>
+      <section class="section" aria-labelledby="hc-h">
+        <h2 class="section-h" id="hc-h">This month</h2>
+        <div class="tiles two" id="heat-cards"><div class="dash-loading">Loading&hellip;</div></div>
+      </section>
+      <section class="section" aria-labelledby="hm-h">
+        <h2 class="section-h" id="hm-h">Monthly usage &amp; cost</h2>
+        <div id="heat-monthly" style="display:flex;flex-direction:column;gap:12px"><div class="dash-loading">Loading&hellip;</div></div>
+        <p class="footnote">Enter the gas bill for a month to estimate cost per heating hour. Base therms = the gas used without any heating.</p>
+      </section>
+      <section class="section" aria-labelledby="hs-h">
+        <h2 class="section-h" id="hs-h">Recent sessions</h2>
+        <div id="heat-sessions"><div class="dash-loading">Loading&hellip;</div></div>
+      </section>
+      <section class="section" aria-labelledby="hl-h">
+        <h2 class="section-h" id="hl-h">Heater health &amp; safety log</h2>
+        <div id="heat-log"><div class="dash-loading">Loading&hellip;</div></div>
+      </section>
+    </section>
+
+    <!-- ─────────── Settings ─────────── -->
+    <main class="screen" data-route="settings" data-title="Settings" hidden>
+      <header class="lt-head"><h1 class="lt" tabindex="-1">Settings</h1></header>
+      <!-- pool-heat automation (js/admin-stays.js) -->
+      <div id="owner-auto" class="stack-14"><div class="dash-loading">Loading&hellip;</div></div>
+      <!-- install + notifications (js/admin-push.js) -->
+      <div id="owner-push" class="stack-14"><div class="dash-loading">Loading&hellip;</div></div>
+      <section class="section">
+        <div class="group">
+          <button type="button" class="row destructive" id="btn-logout">Sign out</button>
+        </div>
+        <p class="footnote" id="signed-in-as"></p>
+      </section>
+    </main>
+
+    <section class="screen view" data-route="settings/rates" data-title="Heating Rates" data-parent="settings" hidden>
+      <div id="owner-rates-settings" class="stack-14"></div>
+      <!-- learned rates (js/admin-charts.js) -->
+      <div id="owner-rates" class="stack-14"></div>
+    </section>
+    <section class="screen view" data-route="settings/devices" data-title="Devices" data-parent="settings" hidden>
+      <div id="owner-push-devices" class="stack-14"></div>
+    </section>
+    <section class="screen view" data-route="settings/alerts" data-title="Recent Alerts" data-parent="settings" hidden>
+      <div id="owner-push-alerts" class="stack-14"></div>
+    </section>
+
+    <!-- Tab bar -->
+    <nav class="tabbar" aria-label="Sections">
+      <div class="tabbar-inner">
+        <a class="tab" href="#pool" data-tab="pool">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 16c2 0 2-1.5 4-1.5s2 1.5 4 1.5 2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5M2 20c2 0 2-1.5 4-1.5s2 1.5 4 1.5 2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5M8 12V5a2 2 0 0 1 4 0M16 12V5a2 2 0 0 0-4 0M8 8h8"/></svg>Pool</a>
+        <a class="tab" href="#stays" data-tab="stays">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>Stays</a>
+        <a class="tab" href="#guests" data-tab="guests">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .7 3.2 2.5 3.5 5.2"/></svg>Guests</a>
+        <a class="tab" href="#settings" data-tab="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</a>
       </div>
-      <div style="display:flex;gap:0.5rem">
-        <button class="btn-primary" style="margin-top:0;padding:0.5rem 1.25rem;font-size:0.82rem" onclick="createToken()">Create Link</button>
-        <button class="btn-delete" style="padding:0.5rem 1rem" onclick="toggleCreateForm()">Cancel</button>
-      </div>
-    </div>
-    <div id="gl-list"><div class="dash-loading">Loading&hellip;</div></div>
-    <div class="gl-copy-flash" id="gl-copy-flash">Link copied!</div>
-
-    <!-- Pool & Spa Heating -->
-    <div class="dash-section">
-      <h2 class="dash-section-title">Pool &amp; Spa Heating</h2>
-    </div>
-    <div class="heat-cards" id="heat-cards"><div class="dash-loading">Loading&hellip;</div></div>
-    <h3 class="heat-subtitle">Monthly Usage &amp; Cost</h3>
-    <div class="heat-scroll"><div id="heat-monthly"><div class="dash-loading">Loading&hellip;</div></div></div>
-    <h3 class="heat-subtitle">Recent Sessions</h3>
-    <div class="heat-scroll"><div id="heat-sessions"><div class="dash-loading">Loading&hellip;</div></div></div>
-    <h3 class="heat-subtitle">Heater Health &amp; Safety Log</h3>
-    <div class="heat-scroll"><div id="heat-log"><div class="dash-loading">Loading&hellip;</div></div></div>
-
-    <!-- Photo Booth -->
-    <div class="dash-section">
-      <h2 class="dash-section-title">Photo Booth</h2>
-    </div>
-    <div class="pb-toolbar">
-      <p class="dash-count" id="pb-count" style="margin:0"></p>
-      <button class="btn-pb-refresh" onclick="loadPhotobooth()">Refresh</button>
-    </div>
-    <div id="pb-grid" class="pb-grid"><div class="dash-loading">Loading&hellip;</div></div>
-    <div class="dash-empty" id="pb-empty">
-      <p>&#9675;</p>
-      <p>No photos yet. Photos appear here as guests take them.</p>
-    </div>
-
+    </nav>
   </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="/vendor/supabase-js-2.118.0.min.js"></script>
   <script>
@@ -440,6 +612,105 @@
       'https://xittuxwilxmzzawjdivd.supabase.co',
       'sb_publishable_AxzdizEiC3FOPYdzS3lPWA_H1aH9hSV'
     );
+
+    // ── Shared UI helpers (also used by js/admin-*.js) ───────────────────
+    var CHEVRON = '<svg class="chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg>';
+    function ownerToast(text, isErr) {
+      var el = document.getElementById('toast');
+      el.textContent = text;
+      el.className = 'toast show' + (isErr ? ' err' : '');
+      clearTimeout(ownerToast._t);
+      ownerToast._t = setTimeout(function () { el.className = 'toast'; }, isErr ? 4000 : 2200);
+    }
+    window.ownerToast = ownerToast;
+    window.ownerUI = { chevron: CHEVRON, toast: ownerToast };
+
+    // ── Router: tabs + pushed views in the URL hash (#pool, #guests/links, #stays/stay/34) ──
+    var router = (function () {
+      var screens = {};
+      Array.prototype.forEach.call(document.querySelectorAll('#dashboard .screen[data-route]'), function (el) {
+        screens[el.getAttribute('data-route')] = el;
+        var parent = el.getAttribute('data-parent');
+        if (parent) {
+          var pTitle = screens[parent] ? screens[parent].getAttribute('data-title') : parent;
+          var nav = document.createElement('div');
+          nav.className = 'navbar';
+          nav.innerHTML = '<div class="navbar-inner">' +
+            '<a class="back" href="#' + parent + '" data-back="' + parent + '">' +
+              '<svg width="12" height="20" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2L2 10l8 8"/></svg>' +
+              '<span>' + pTitle + '</span></a>' +
+            '<h1 class="nav-title" tabindex="-1">' + el.getAttribute('data-title') + '</h1>' +
+            '<div class="nav-actions">' + (el.getAttribute('data-action') || '') + '</div></div>';
+          el.insertBefore(nav, el.firstChild);
+        }
+      });
+      var current = null, cameFrom = {}, scrollY = {}, first = true;
+
+      function parse() {
+        var h = (location.hash || '').replace(/^#\/?/, '');
+        var parts = h.split('/');
+        var route = parts.slice(0, 2).join('/');
+        if (!screens[route]) route = screens[parts[0]] ? parts[0] : 'pool';
+        return { route: route, param: parts[2] || null, tab: route.split('/')[0] };
+      }
+      function show(e) {
+        var userNav = !!(e && e.type === 'hashchange');
+        var r = parse();
+        var prev = current;
+        if (prev && screens[prev.route]) scrollY[prev.route] = window.scrollY;
+        if (prev && prev.route !== r.route) cameFrom[r.route] = prev.route;
+        Object.keys(screens).forEach(function (k) { screens[k].hidden = k !== r.route; });
+        var el = screens[r.route];
+        el.classList.remove('push-in', 'fade-in');
+        if (!first) {
+          void el.offsetWidth;
+          el.classList.add(el.getAttribute('data-parent') && (!prev || prev.route === el.getAttribute('data-parent')) ? 'push-in' : 'fade-in');
+        }
+        Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) {
+          if (t.getAttribute('data-tab') === r.tab) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
+        });
+        document.title = el.getAttribute('data-title').replace('&amp;', '&') + ' \u00b7 NSB Owner';
+        var isPush = !!el.getAttribute('data-parent');
+        window.scrollTo(0, isPush && !(prev && cameFrom[prev.route] === r.route) ? 0 : (scrollY[r.route] || 0));
+        if (userNav) {
+          var hd = el.querySelector('.nav-title, .lt');
+          if (hd) try { hd.focus({ preventScroll: true }); } catch (e) { /* old browser */ }
+        }
+        first = false;
+        current = r;
+        try { window.dispatchEvent(new CustomEvent('owner-route', { detail: r })); } catch (e) { /* old browser */ }
+      }
+      window.addEventListener('hashchange', show);
+      // Back buttons pop the history when we came from the parent, so the browser back stack stays natural.
+      document.addEventListener('click', function (e) {
+        var a = e.target.closest && e.target.closest('a[data-back]');
+        if (a && current && cameFrom[current.route] === a.getAttribute('data-back') && history.length > 1) {
+          e.preventDefault();
+          history.back();
+          return;
+        }
+        // Tapping the active tab again pops to its root, or scrolls to the top.
+        var t = e.target.closest && e.target.closest('a.tab');
+        if (t && current && t.getAttribute('data-tab') === current.tab && current.route === current.tab) {
+          e.preventDefault();
+          window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        }
+      });
+      return { show: show, current: function () { return current || parse(); } };
+    })();
+    window.ownerRouter = router;
+
+    // Date line above the Pool title, in the property's time zone.
+    function updatePoolDate() {
+      var el = document.getElementById('pool-date');
+      if (!el) return;
+      var d = new Date();
+      var day = d.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' });
+      var time = d.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+      el.textContent = day + ' \u00b7 ' + time;
+    }
+    updatePoolDate();
+    setInterval(updatePoolDate, 30000);
 
     // ── Pool & Spa Heating ──────────────────────────────────────────────
     function heatMonthKey(ms) {
@@ -466,7 +737,12 @@
     async function loadHeating() {
       var sess = await sb.from('heater_sessions').select('*').order('started_at', { ascending: false });
       var bills = await sb.from('heating_bills').select('*');
-      if (sess.error) { document.getElementById('heat-cards').innerHTML = '<p style="color:#b91c1c;font-size:0.85rem">Failed to load heating data.</p>'; return; }
+      if (sess.error) {
+        var fail = '<p class="err-text">Failed to load heating data.</p>';
+        document.getElementById('heat-cards').innerHTML = fail;
+        document.getElementById('heat-summary').innerHTML = '<div style="grid-column:1/-1">' + fail + '</div>';
+        return;
+      }
       var sessions = sess.data || [];
       var billMap = {};
       (bills.data || []).forEach(function (b) { billMap[b.period_month] = b; });
@@ -495,27 +771,20 @@
     async function loadHeatLog() {
       var _a = await sb.from('pool_health_log').select('*').order('created_at', { ascending: false }).limit(50);
       var el = document.getElementById('heat-log');
-      if (_a.error) { el.innerHTML = '<p style="color:#b91c1c;font-size:0.85rem">Failed to load health log.</p>'; return; }
+      if (_a.error) { el.innerHTML = '<p class="err-text">Failed to load health log.</p>'; return; }
       var rows = _a.data || [];
-      if (rows.length === 0) { el.innerHTML = '<p class="dash-count">No health events logged yet.</p>'; return; }
+      if (rows.length === 0) { el.innerHTML = '<div class="group"><p class="empty">No health events logged yet.</p></div>'; return; }
       var body = rows.map(function (r) {
         var when = new Date(r.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
         var label = HEAT_LOG_LABELS[r.action] || r.action;
         var alert = HEAT_LOG_ALERT[r.action] || r.success === false;
-        var statusCell = r.success === false
-          ? '<span style="color:#b91c1c;font-weight:600">Failed</span>'
-          : '<span style="color:#2c7a2c">OK</span>';
-        var actionCell = alert ? '<strong style="color:#b45309">' + label + '</strong>' : label;
-        return '<tr>' +
-          '<td>' + when + '</td>' +
-          '<td>' + actionCell + '</td>' +
-          '<td style="white-space:normal">' + (r.detail || '') + '</td>' +
-          '<td>' + statusCell + '</td>' +
-          '</tr>';
+        var status = r.success === false ? '<span class="chip bad">Failed</span>' : '<span class="chip good">OK</span>';
+        return '<div class="row" style="align-items:flex-start">' +
+          '<div class="row-text"><span class="t m' + (alert ? ' log-alert' : '') + '">' + esc(label) + '</span>' +
+          (r.detail ? '<span class="s">' + esc(r.detail) + '</span>' : '') + '</div>' +
+          '<div class="row-trail">' + status + '<span class="s">' + when + '</span></div></div>';
       }).join('');
-      el.innerHTML =
-        '<table class="heat-table"><thead><tr><th>Time</th><th>Event</th><th>Detail</th><th>Status</th></tr></thead><tbody>' +
-        body + '</tbody></table>';
+      el.innerHTML = '<div class="group">' + body + '</div>';
     }
 
     // Aggregate one month's sessions + optional bill into usage & cost numbers.
@@ -547,20 +816,27 @@
       var m = heatComputeMonth(thisMonth, billMap[key]);
       var active = sessions.find(function (s) { return s.is_active; });
       var cost = m.estCost != null ? '$' + m.estCost.toFixed(2) : '—';
-      var costSub = m.estCost != null ? 'from this month’s bill' : 'add a bill below';
+      var costSub = m.estCost != null ? 'from this month’s bill' : 'add the gas bill';
       var activeHtml = active
         ? '<span class="heat-live">' + (active.heater_type === 'spa' ? 'Spa' : 'Pool') + ' heating now</span>'
         : 'Idle';
       document.getElementById('heat-cards').innerHTML =
-        heatCard('Pool heat (this month)', heatFmtHrs(m.poolSec) + ' h', '') +
-        heatCard('Spa heat (this month)', heatFmtHrs(m.spaSec) + ' h', '') +
-        heatCard('Total heat (this month)', heatFmtHrs(m.totalSec) + ' h', activeHtml) +
-        heatCard('Est. cost (this month)', cost, costSub);
+        heatCard('Pool heat', heatFmtHrs(m.poolSec) + ' h', '') +
+        heatCard('Spa heat', heatFmtHrs(m.spaSec) + ' h', '') +
+        heatCard('Total heat', heatFmtHrs(m.totalSec) + ' h', activeHtml) +
+        heatCard('Est. cost', cost, costSub, m.estCost == null);
+      // Compact summary on the Guests tab
+      var monthName = new Date().toLocaleDateString('en-US', { month: 'long' });
+      document.getElementById('heat-summary-h').textContent = 'Spa & heating \u00b7 ' + monthName;
+      document.getElementById('heat-summary').innerHTML =
+        heatCard('Pool', heatFmtHrs(m.poolSec) + ' h', '') +
+        heatCard('Spa', heatFmtHrs(m.spaSec) + ' h', '') +
+        heatCard('Est. cost', cost, '', m.estCost == null);
     }
-    function heatCard(label, value, sub) {
-      return '<div class="heat-card"><div class="heat-card-label">' + label + '</div>' +
-             '<div class="heat-card-value">' + value + '</div>' +
-             (sub ? '<div class="heat-card-sub">' + sub + '</div>' : '') + '</div>';
+    function heatCard(label, value, sub, muted) {
+      return '<div class="tile"><div class="tile-l">' + label + '</div>' +
+             '<div class="tile-v' + (muted ? ' muted' : '') + '">' + value + '</div>' +
+             (sub ? '<div class="tile-s">' + sub + '</div>' : '') + '</div>';
     }
 
     function renderHeatMonthly(sessions, billMap) {
@@ -569,32 +845,27 @@
       sessions.forEach(function (s) { months[heatMonthKey(s.started_at)] = true; });
       Object.keys(billMap).forEach(function (k) { months[k] = true; });
       var keys = Object.keys(months).sort().reverse();
-      if (keys.length === 0) { document.getElementById('heat-monthly').innerHTML = '<p class="dash-count">No usage recorded yet.</p>'; return; }
+      if (keys.length === 0) { document.getElementById('heat-monthly').innerHTML = '<div class="group"><p class="empty">No usage recorded yet.</p></div>'; return; }
 
-      var rows = keys.map(function (key) {
+      document.getElementById('heat-monthly').innerHTML = keys.map(function (key) {
         var monthSessions = sessions.filter(function (s) { return heatMonthKey(s.started_at) === key; });
         var bill = billMap[key] || { therms: '', cost_usd: '', baseline_therms: 0 };
         var m = heatComputeMonth(monthSessions, billMap[key]);
-        var label = new Date(key + '-01T00:00:00').toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
-        return '<tr>' +
-          '<td>' + label + '</td>' +
-          '<td>' + heatFmtHrs(m.poolSec) + '</td>' +
-          '<td>' + heatFmtHrs(m.spaSec) + '</td>' +
-          '<td>' + heatFmtHrs(m.totalSec) + '</td>' +
-          '<td><input class="heat-bill-input" id="bill-therms-' + key + '" type="number" step="0.1" placeholder="—" value="' + (bill.therms === '' ? '' : bill.therms) + '"></td>' +
-          '<td><input class="heat-bill-input" id="bill-cost-' + key + '" type="number" step="0.01" placeholder="—" value="' + (bill.cost_usd === '' ? '' : bill.cost_usd) + '"></td>' +
-          '<td><input class="heat-bill-input" id="bill-base-' + key + '" type="number" step="0.1" value="' + (bill.baseline_therms || 0) + '"></td>' +
-          '<td>' + (m.thermsPerHr != null ? m.thermsPerHr.toFixed(2) : '—') + '</td>' +
-          '<td>' + (m.costPerHr != null ? '$' + m.costPerHr.toFixed(2) : '—') + '</td>' +
-          '<td><button class="btn-primary" style="margin:0;padding:0.35rem 0.7rem;font-size:0.72rem" onclick="saveHeatBill(\'' + key + '\')">Save</button></td>' +
-          '</tr>';
+        var label = new Date(key + '-01T00:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+        var rate = m.thermsPerHr != null
+          ? m.thermsPerHr.toFixed(2) + ' therms/h \u00b7 $' + m.costPerHr.toFixed(2) + '/h'
+          : 'No bill entered yet';
+        return '<div class="card month-card">' +
+          '<div class="month-top"><span class="month-name">' + label + '</span><span class="month-total">' + heatFmtHrs(m.totalSec) + ' h</span></div>' +
+          '<div class="month-meta">Pool ' + heatFmtHrs(m.poolSec) + ' h \u00b7 Spa ' + heatFmtHrs(m.spaSec) + ' h<br>' + rate + '</div>' +
+          '<div class="bill-grid">' +
+            '<label>Therms<input class="heat-bill-input" id="bill-therms-' + key + '" type="number" step="0.1" inputmode="decimal" placeholder="—" value="' + (bill.therms === '' ? '' : bill.therms) + '"></label>' +
+            '<label>Cost $<input class="heat-bill-input" id="bill-cost-' + key + '" type="number" step="0.01" inputmode="decimal" placeholder="—" value="' + (bill.cost_usd === '' ? '' : bill.cost_usd) + '"></label>' +
+            '<label>Base therms<input class="heat-bill-input" id="bill-base-' + key + '" type="number" step="0.1" inputmode="decimal" value="' + (bill.baseline_therms || 0) + '"></label>' +
+          '</div>' +
+          '<div class="actions"><button type="button" class="btn-sm" onclick="saveHeatBill(\'' + key + '\')">Save bill</button></div>' +
+          '</div>';
       }).join('');
-
-      document.getElementById('heat-monthly').innerHTML =
-        '<table class="heat-table"><thead><tr>' +
-        '<th>Month</th><th>Pool h</th><th>Spa h</th><th>Total h</th>' +
-        '<th>Therms</th><th>Cost $</th><th>Base therms</th><th>Therms/h</th><th>$/h</th><th></th>' +
-        '</tr></thead><tbody>' + rows + '</tbody></table>';
     }
 
     async function saveHeatBill(month) {
@@ -606,6 +877,7 @@
         { onConflict: 'period_month' }
       );
       if (_a.error) { alert('Failed to save bill: ' + _a.error.message); return; }
+      ownerToast('Bill saved');
       loadHeating();
     }
 
@@ -616,35 +888,30 @@
     function renderHeatSessions(sessions) {
       heatSessionsCache = sessions;
       var el = document.getElementById('heat-sessions');
-      if (sessions.length === 0) { el.innerHTML = '<p class="dash-count">No sessions yet.</p>'; return; }
+      if (sessions.length === 0) { el.innerHTML = '<div class="group"><p class="empty">No sessions yet.</p></div>'; return; }
       var pageCount = Math.ceil(sessions.length / HEAT_PAGE_SIZE);
       if (heatPage > pageCount - 1) heatPage = pageCount - 1;
       if (heatPage < 0) heatPage = 0;
       var start = heatPage * HEAT_PAGE_SIZE;
       var shown = sessions.slice(start, start + HEAT_PAGE_SIZE);
       var rows = shown.map(function (s) {
-        var badge = '<span class="heat-badge ' + s.heater_type + '">' + s.heater_type + '</span>';
+        var badge = '<span class="heat-badge ' + esc(s.heater_type) + '">' + esc(s.heater_type) + '</span>';
         var end = s.is_active ? '<span class="heat-live">in progress</span>' : heatFmtTime(s.ended_at);
         var dur = s.is_active ? '<span class="heat-live">' + heatFmtDuration(heatSessionSeconds(s)) + '</span>' : heatFmtDuration(s.duration_seconds || 0);
-        return '<tr>' +
-          '<td>' + badge + '</td>' +
-          '<td>' + heatFmtTime(s.started_at) + '</td>' +
-          '<td>' + end + '</td>' +
-          '<td>' + dur + '</td>' +
-          '<td>' + (s.source || 'external') + '</td>' +
-          '</tr>';
+        return '<div class="row">' + badge +
+          '<div class="row-text"><span class="t m">' + heatFmtTime(s.started_at) + '</span>' +
+          '<span class="s">' + (s.is_active ? end : 'until ' + end) + ' \u00b7 ' + esc(s.source || 'external') + '</span></div>' +
+          '<div class="row-trail"><span class="t">' + dur + '</span></div></div>';
       }).join('');
       var pager = '';
       if (pageCount > 1) {
         pager = '<div class="heat-pager">' +
-          '<button class="btn-pb-refresh"' + (heatPage === 0 ? ' disabled' : '') + ' onclick="heatSessionsGo(-1)">&larr; Prev</button>' +
-          '<span class="heat-pager-info">Page ' + (heatPage + 1) + ' of ' + pageCount + ' &middot; ' + sessions.length + ' sessions</span>' +
-          '<button class="btn-pb-refresh"' + (heatPage >= pageCount - 1 ? ' disabled' : '') + ' onclick="heatSessionsGo(1)">Next &rarr;</button>' +
+          '<button type="button" class="btn-sm"' + (heatPage === 0 ? ' disabled' : '') + ' onclick="heatSessionsGo(-1)">&lsaquo; Newer</button>' +
+          '<span class="heat-pager-info">Page ' + (heatPage + 1) + ' of ' + pageCount + '<br>' + sessions.length + ' sessions</span>' +
+          '<button type="button" class="btn-sm"' + (heatPage >= pageCount - 1 ? ' disabled' : '') + ' onclick="heatSessionsGo(1)">Older &rsaquo;</button>' +
           '</div>';
       }
-      el.innerHTML =
-        '<table class="heat-table"><thead><tr><th>Type</th><th>Started</th><th>Ended</th><th>Duration</th><th>Source</th></tr></thead><tbody>' +
-        rows + '</tbody></table>' + pager;
+      el.innerHTML = '<div class="group">' + rows + '</div>' + pager;
     }
 
     async function signInWithGoogle() {
@@ -674,21 +941,28 @@
     }
 
     sb.auth.onAuthStateChange(function (event, session) {
-      if (session) { showDashboard(); } else { showLogin(); }
+      if (session) { showDashboard(session); } else { showLogin(); }
     });
+    // Never leave a blank screen if the auth client is slow to report.
+    setTimeout(function () { if (document.body.classList.contains('booting')) showLogin(); }, 5000);
 
     function showLogin() {
-      document.getElementById('login-wrap').style.display = 'flex';
+      document.body.classList.remove('booting', 'signed-in');
+      document.body.classList.add('signed-out');
+      document.getElementById('login-wrap').style.display = '';
       document.getElementById('dashboard').classList.remove('visible');
-      document.getElementById('btn-logout').style.display = 'none';
     }
 
     var heatTimer = null;
-    async function showDashboard() {
+    async function showDashboard(session) {
       if (!(await ensureAdmin())) return;
+      document.body.classList.remove('booting', 'signed-out');
+      document.body.classList.add('signed-in');
       document.getElementById('login-wrap').style.display = 'none';
       document.getElementById('dashboard').classList.add('visible');
-      document.getElementById('btn-logout').style.display = 'block';
+      var email = session && session.user && session.user.email;
+      document.getElementById('signed-in-as').textContent = email ? 'Signed in as ' + email : '';
+      router.show();
       loadFeedback();
       loadGuestbook();
       loadTokens();
@@ -701,6 +975,15 @@
       if (heatTimer) clearInterval(heatTimer);
       heatTimer = setInterval(loadHeating, 60000);
     }
+
+    document.getElementById('btn-show-email').addEventListener('click', function () {
+      var form = document.getElementById('login-form');
+      var open = form.hidden;
+      form.hidden = !open;
+      this.setAttribute('aria-expanded', open ? 'true' : 'false');
+      this.textContent = open ? 'Hide email sign-in' : 'Use email and password';
+      if (open) document.getElementById('login-email').focus();
+    });
 
     document.getElementById('login-form').addEventListener('submit', async function (e) {
       e.preventDefault();
@@ -716,33 +999,48 @@
       if (_a.error) { errEl.textContent = _a.error.message || 'Invalid email or password.'; errEl.classList.add('show'); }
     });
 
-    document.getElementById('btn-logout').addEventListener('click', function () { sb.auth.signOut(); });
+    document.getElementById('btn-logout').addEventListener('click', function () {
+      if (confirm('Sign out of NSB Owner?')) sb.auth.signOut();
+    });
+
+    function fmtShortDate(iso, withYear) {
+      var o = { month: 'short', day: 'numeric' };
+      if (withYear) o.year = 'numeric';
+      return new Date(iso).toLocaleDateString('en-US', o);
+    }
 
     async function loadFeedback() {
       var _a = await sb.from('guest_feedback').select('*').order('created_at', { ascending: false });
       var list = document.getElementById('feedback-list');
       var empty = document.getElementById('dash-empty');
+      var latest = document.getElementById('fb-latest');
 
-      if (_a.error) { list.innerHTML = '<p style="color:#b91c1c;font-size:0.875rem;padding:1rem">Failed to load.</p>'; return; }
+      if (_a.error) {
+        list.innerHTML = '<p class="err-text">Failed to load.</p>';
+        latest.innerHTML = '<p class="err-text">Failed to load feedback.</p>';
+        return;
+      }
 
       var data = _a.data || [];
       document.getElementById('dash-count').textContent = data.length === 0 ? 'No submissions yet' : data.length === 1 ? '1 submission' : data.length + ' submissions';
+      document.getElementById('fb-row-count').textContent = data.length ? String(data.length) : '';
 
-      if (data.length === 0) { list.innerHTML = ''; empty.classList.add('show'); return; }
-
-      empty.classList.remove('show');
-      list.innerHTML = data.map(function (r) {
-        var date = new Date(r.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-        return '<div class="fb-card">'
-          + '<div class="fb-card-top"><span class="fb-guest">' + esc(r.guest_name) + '</span><span class="fb-date">' + date + '</span></div>'
-          + '<p class="fb-message">' + esc(r.message) + '</p>'
+      function entry(r) {
+        return '<div class="entry">'
+          + '<div class="entry-top"><span class="entry-name">' + esc(r.guest_name) + '</span><span class="entry-date">' + fmtShortDate(r.created_at, true) + '</span></div>'
+          + '<p class="entry-msg">' + esc(r.message) + '</p>'
           + '</div>';
-      }).join('');
+      }
+      latest.innerHTML = data.length ? entry(data[0]).replace(fmtShortDate(data[0].created_at, true), fmtShortDate(data[0].created_at)) : '<p class="empty">No feedback yet.</p>';
+
+      if (data.length === 0) { list.innerHTML = ''; list.hidden = true; empty.hidden = false; return; }
+      empty.hidden = true; list.hidden = false;
+      list.innerHTML = data.map(entry).join('');
     }
 
     function esc(str) {
-      if (!str) return '';
-      return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+      if (str === null || str === undefined || str === '') return '';
+      return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }
 
     function escAttr(s) {
@@ -753,41 +1051,40 @@
       var list = document.getElementById('gb-list');
       var empty = document.getElementById('gb-empty');
       var countEl = document.getElementById('gb-count');
-      empty.classList.remove('show');
+      empty.hidden = true;
 
       var _a = await sb.from('guestbook').select('*').order('created_at', { ascending: false });
-      if (_a.error) { list.innerHTML = '<p style="color:#b91c1c;font-size:0.875rem;padding:1rem">Failed to load guestbook.</p>'; return; }
+      if (_a.error) { list.innerHTML = '<p class="err-text">Failed to load guestbook.</p>'; return; }
 
       var data = _a.data || [];
       var visible = data.filter(function(r) { return !r.hidden; }).length;
       countEl.textContent = data.length === 0 ? 'No entries yet'
-        : data.length + ' total · ' + visible + ' visible';
+        : data.length + ' total \u00b7 ' + visible + ' visible on the guest page';
+      document.getElementById('gb-row-count').textContent = data.length ? String(data.length) : '';
 
-      if (data.length === 0) { list.innerHTML = ''; empty.classList.add('show'); return; }
+      if (data.length === 0) { list.innerHTML = ''; empty.hidden = false; return; }
 
       list.innerHTML = data.map(function(r) {
-        var date = new Date(r.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-        var stayLine = r.stay_month ? '<span class="gb-stay">Stay: ' + esc(r.stay_month) + '</span>' : '';
+        var stayLine = r.stay_month ? '<span class="entry-meta">Stay: ' + esc(r.stay_month) + '</span>' : '';
         var photoHTML = r.photo_url ? '<img class="gb-photo-thumb" src="' + esc(r.photo_url) + '" alt="Guest photo">' : '';
-        var hiddenClass = r.hidden ? ' gb-hidden' : '';
         var hideLabel = r.hidden ? 'Show' : 'Hide';
-        return '<div class="gb-card' + hiddenClass + '" data-id="' + r.id + '">'
-          + '<div class="gb-card-top">'
-          + '<div class="gb-card-meta"><span class="gb-guest">' + esc(r.guest_name) + '</span>' + stayLine + '</div>'
-          + '<div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;justify-content:flex-end">'
-          + '<span class="gb-date">' + date + '</span>'
-          + '<button class="btn-hide" onclick="toggleGuestbookHidden(\'' + r.id + '\',' + (r.hidden ? 'true' : 'false') + ')">' + hideLabel + '</button>'
-          + '<button class="btn-delete" onclick="deleteGuestbookEntry(\'' + r.id + '\')">Delete</button>'
-          + '</div></div>'
-          + '<p class="gb-message">' + esc(r.message) + '</p>'
+        return '<div class="group"><div class="entry gb-entry' + (r.hidden ? ' is-hidden' : '') + '" data-id="' + esc(String(r.id)) + '">'
+          + '<div class="entry-top"><span class="entry-name">' + esc(r.guest_name) + (r.hidden ? ' <span class="chip">Hidden</span>' : '') + '</span>'
+          + '<span class="entry-date">' + fmtShortDate(r.created_at, true) + '</span></div>'
+          + stayLine
+          + '<p class="entry-msg">' + esc(r.message) + '</p>'
           + photoHTML
-          + '</div>';
+          + '<div class="actions-bar">'
+          + '<button type="button" onclick="toggleGuestbookHidden(\'' + escAttr(r.id) + '\',' + (r.hidden ? 'true' : 'false') + ')">' + hideLabel + '</button>'
+          + '<button type="button" class="red" onclick="deleteGuestbookEntry(\'' + escAttr(r.id) + '\')">Delete</button>'
+          + '</div></div></div>';
       }).join('');
     }
 
     async function toggleGuestbookHidden(id, currentHidden) {
       var _a = await sb.from('guestbook').update({ hidden: !currentHidden }).eq('id', id);
       if (_a.error) { alert('Failed to update: ' + _a.error.message); return; }
+      ownerToast(currentHidden ? 'Entry shown on the guest page' : 'Entry hidden');
       loadGuestbook();
     }
 
@@ -807,40 +1104,60 @@
     }
 
     function toggleCreateForm() {
-      document.getElementById('gl-create-form').classList.toggle('show');
+      var form = document.getElementById('gl-create-form');
+      var open = form.classList.toggle('show');
+      var btn = document.getElementById('btn-new-link');
+      if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) document.getElementById('gl-new-label').focus();
     }
 
     async function loadTokens() {
       var list = document.getElementById('gl-list');
       list.innerHTML = '<div class="dash-loading">Loading&hellip;</div>';
       var _a = await sb.from('guest_tokens').select('*').order('created_at', { ascending: false });
-      if (_a.error) { list.innerHTML = '<p style="color:#b91c1c;font-size:0.875rem;padding:1rem 0">Failed to load.</p>'; return; }
+      if (_a.error) { list.innerHTML = '<p class="err-text">Failed to load.</p>'; return; }
       var data = _a.data || [];
-      if (data.length === 0) { list.innerHTML = '<p style="color:var(--charcoal-light);font-size:0.875rem;padding:1rem 0">No guest links yet.</p>'; return; }
       var now = Date.now();
-      var rows = data.map(function(r) {
-        var expired = new Date(r.expires_at).getTime() <= now;
+      var active = data.filter(function (r) { return new Date(r.expires_at).getTime() > now; });
+      var expired = data.filter(function (r) { return new Date(r.expires_at).getTime() <= now; });
+      document.getElementById('gl-row-count').textContent = active.length ? active.length + ' active' : 'None active';
+      if (data.length === 0) { list.innerHTML = '<div class="group"><p class="empty">No guest links yet. Tap + to create one.</p></div>'; return; }
+
+      function card(r) {
+        var isExpired = new Date(r.expires_at).getTime() <= now;
         var expStr = new Date(r.expires_at).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
         var safeToken = escAttr(r.token);
         var safeExpiry = escAttr(r.expires_at);
+        var rid = escAttr(r.id);
         var url = 'https://nsbretreat.com/guest?t=' + safeToken;
-        return '<tr class="' + (expired ? 'gl-expired' : '') + '">'
-          + '<td><strong style="font-size:0.875rem">' + esc(r.label) + '</strong></td>'
-          + '<td><span class="' + (expired ? 'gl-exp-past' : 'gl-exp-ok') + '">' + expStr + (expired ? ' (expired)' : '') + '</span>'
-          + '<div class="gl-edit-row" id="gl-edit-' + r.id + '">'
-          + '<input class="gl-input-sm" type="datetime-local" id="gl-dt-' + r.id + '">'
-          + '<button class="btn-gl btn-gl-edit" onclick="saveExpiry(\'' + r.id + '\')">Save</button>'
-          + '<button class="btn-gl btn-gl-copy" onclick="cancelEdit(\'' + r.id + '\')">Cancel</button>'
-          + '</div></td>'
-          + '<td><span class="gl-url-text">' + url + '</span></td>'
-          + '<td><div class="gl-actions">'
-          + '<button class="btn-gl btn-gl-copy" onclick="copyLink(\'' + safeToken + '\')">Copy</button>'
-          + '<button class="btn-gl btn-gl-edit" onclick="editExpiry(\'' + r.id + '\',\'' + safeExpiry + '\')">Edit</button>'
-          + '<button class="btn-gl btn-gl-del" onclick="deleteToken(\'' + r.id + '\')">Delete</button>'
-          + '</div></td>'
-          + '</tr>';
-      }).join('');
-      list.innerHTML = '<div class="gl-table-wrap"><table class="gl-table"><thead><tr><th>Label</th><th>Expires</th><th>Link</th><th>Actions</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+        return '<div class="group' + (isExpired ? ' gl-expired' : '') + '">'
+          + '<div class="entry">'
+          + '<div class="entry-top"><span class="entry-name" style="font-size:17px">' + esc(r.label) + '</span></div>'
+          + '<span class="entry-meta' + (isExpired ? ' exp-past' : '') + '">' + (isExpired ? 'Expired ' : 'Expires ') + expStr + '</span>'
+          + '<span class="gl-url-text">' + url + '</span>'
+          + '</div>'
+          + '<div class="gl-edit-row" id="gl-edit-' + rid + '">'
+          + '<label class="sr-only" for="gl-dt-' + rid + '">New expiry for ' + esc(r.label) + '</label>'
+          + '<input class="in-text" type="datetime-local" id="gl-dt-' + rid + '">'
+          + '<button type="button" class="btn-sm fill" onclick="saveExpiry(\'' + rid + '\')">Save</button>'
+          + '<button type="button" class="btn-sm" onclick="cancelEdit(\'' + rid + '\')">Cancel</button>'
+          + '</div>'
+          + '<div class="actions-bar">'
+          + '<button type="button" onclick="copyLink(\'' + safeToken + '\')">Copy link</button>'
+          + '<button type="button" onclick="editExpiry(\'' + rid + '\',\'' + safeExpiry + '\')">' + (isExpired ? 'Extend' : 'Edit expiry') + '</button>'
+          + '<button type="button" class="red" onclick="deleteToken(\'' + rid + '\')">Delete</button>'
+          + '</div></div>';
+      }
+
+      var html = '<section class="section"><h2 class="section-h">Active</h2>' +
+        (active.length ? '<div style="display:flex;flex-direction:column;gap:12px">' + active.map(card).join('') + '</div>'
+                       : '<div class="group"><p class="empty">No active links.</p></div>') + '</section>';
+      if (expired.length) {
+        html += '<details class="collapse section"><summary class="group"><span class="row">' +
+          '<span class="row-title">Expired</span><span class="row-value">' + expired.length + '</span>' + CHEVRON + '</span></summary>' +
+          '<div class="expired-list">' + expired.map(card).join('') + '</div></details>';
+      }
+      list.innerHTML = html;
     }
 
     async function createToken() {
@@ -853,6 +1170,7 @@
       document.getElementById('gl-new-label').value = '';
       document.getElementById('gl-new-expires').value = '';
       document.getElementById('gl-create-form').classList.remove('show');
+      ownerToast('Link created');
       loadTokens();
     }
 
@@ -861,7 +1179,9 @@
       editRow.classList.add('show');
       var d = new Date(currentExpiry);
       var local = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-      document.getElementById('gl-dt-' + id).value = local;
+      var input = document.getElementById('gl-dt-' + id);
+      input.value = local;
+      input.focus();
     }
 
     function cancelEdit(id) {
@@ -873,6 +1193,7 @@
       if (!val) return;
       var _a = await sb.from('guest_tokens').update({ expires_at: new Date(val).toISOString() }).eq('id', id);
       if (_a.error) { alert('Error: ' + _a.error.message); return; }
+      ownerToast('Expiry updated');
       loadTokens();
     }
 
@@ -889,22 +1210,23 @@
       var grid = document.getElementById('pb-grid');
       var empty = document.getElementById('pb-empty');
       var count = document.getElementById('pb-count');
-      grid.innerHTML = '<div class="dash-loading">Loading&hellip;</div>';
-      empty.classList.remove('show');
+      grid.innerHTML = '<div class="dash-loading" style="grid-column:1/-1">Loading&hellip;</div>';
+      empty.hidden = true;
 
       var { data, error } = await sb.storage.from('photo-booth').list('', {
         limit: 500, offset: 0, sortBy: { column: 'created_at', order: 'desc' }
       });
 
-      if (error) { grid.innerHTML = '<p style="color:#b91c1c;font-size:0.875rem">Error loading photos: ' + esc(error.message) + '</p>'; return; }
+      if (error) { grid.innerHTML = '<p class="err-text" style="grid-column:1/-1">Error loading photos: ' + esc(error.message) + '</p>'; return; }
 
       var files = (data || []).filter(function(f) { return f.name !== '.emptyFolderPlaceholder'; });
 
-      count.textContent = files.length + ' photo' + (files.length === 1 ? '' : 's');
+      count.textContent = files.length + ' photo' + (files.length === 1 ? '' : 's') + ' from the pad\u2019s photo booth';
+      document.getElementById('pb-row-count').textContent = String(files.length);
 
       if (!files.length) {
         grid.innerHTML = '';
-        empty.classList.add('show');
+        empty.hidden = false;
         return;
       }
 
@@ -914,13 +1236,12 @@
         var label = ts ? new Date(parseInt(ts[1])).toLocaleString('en-US', { month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit' }) : f.name;
         var safe = esc(f.name).replace(/'/g, '&#39;');
         return '<div class="pb-thumb-card">'
-          + '<a class="pb-thumb-link" href="' + url + '" target="_blank" rel="noopener"><img src="' + url + '" loading="lazy" alt="Photo booth photo"></a>'
-          + '<div class="pb-thumb-footer">'
-          + '<span class="pb-thumb-date">' + label + '</span>'
-          + '<div class="pb-thumb-actions">'
-          + '<a class="btn-pb-dl" href="' + url + '" download="nsbretreat-photo.jpg" target="_blank">Save</a>'
-          + '<button class="btn-pb-del" onclick="deletePhoto(\'' + safe + '\')">Del</button>'
-          + '</div></div></div>';
+          + '<a class="pb-thumb-link" href="' + url + '" target="_blank" rel="noopener"><img src="' + url + '" loading="lazy" alt="Photo booth photo, ' + esc(label) + '"></a>'
+          + '<span class="pb-thumb-date">' + esc(label) + '</span>'
+          + '<div class="actions-bar">'
+          + '<a href="' + url + '" download="nsbretreat-photo.jpg" target="_blank" rel="noopener">Save</a>'
+          + '<button type="button" class="red" onclick="deletePhoto(\'' + safe + '\')">Delete</button>'
+          + '</div></div>';
       }).join('');
     }
 
@@ -934,9 +1255,7 @@
     function copyLink(token) {
       var url = 'https://nsbretreat.com/guest?t=' + token;
       navigator.clipboard.writeText(url).then(function() {
-        var flash = document.getElementById('gl-copy-flash');
-        flash.classList.add('show');
-        setTimeout(function() { flash.classList.remove('show'); }, 2000);
+        ownerToast('Link copied');
       }).catch(function() {
         prompt('Copy this link:', url);
       });

@@ -1,11 +1,13 @@
-// js/admin-charts.js — "Pool Temperatures" section of the admin page.
+// js/admin-charts.js — Pool tab of the owner app (admin page).
 //
-// window.ownerCharts = { load(), core } renders into #owner-charts:
-//   1. current-status tiles (latest pool_readings row),
-//   2. a hand-built SVG chart (pool water / air / set point + pump, heater, spa-heater lanes)
-//      from the pool_readings_series RPC,
-//   3. "Learned rates" (heat-up / cool-down °F/hr estimated from the last 14 days),
-//   4. "Heating per stay" from the pool_heating_by_stay RPC.
+// window.ownerCharts = { load(), core } renders:
+//   into #owner-charts      1. the pool "hero" card (water temperature, Heating/Idle, progress
+//                              toward the set point, one-line status) + Air / Pump / Salt cell tiles,
+//                           2. a hand-built SVG chart (pool water / air / set point, pump-off bands,
+//                              heater / pump / spa-heater lanes) from the pool_readings_series RPC,
+//   into #owner-rates       3. "Learned rates" (heat-up / cool-down °F/hr from the last 14 days),
+//   into #owner-heat-stays  4. "Heating per stay" from the pool_heating_by_stay RPC.
+// (3 and 4 fall back to #owner-charts when their container is missing.)
 // Reads the global `sb` (browser Supabase client, is_admin() via RLS). All times are shown in
 // America/New_York. The pure helpers live in `core` and are unit-tested in
 // test/admin-charts.test.js (node imports this file; nothing touches the DOM until load()).
@@ -29,7 +31,6 @@
     '7d': { hours: 168, bucket: 30, label: '7d', title: 'last 7 days' },
     '30d': { hours: 720, bucket: 120, label: '30d', title: 'last 30 days' },
   };
-  var RANGE_KEYS = ['24h', '3d', '7d', '30d'];
 
   // ── Numbers ───────────────────────────────────────────────────────────────
   function num(v) {
@@ -502,6 +503,56 @@
     return { rows: out, hidden: hidden };
   }
 
+  // ── Pool hero card ────────────────────────────────────────────────────────
+  // latest / lastPoolOn as for describeStatus; settings: owner_settings subset
+  // ({ pool_target_temp, heat_rate_f_per_hr }); stayLabel: name of the heated stay in progress.
+  // Returns null without a reading, else
+  // { temp, live, target, firing, pill: { kind: 'heat'|'idle'|'warn', text }, sentence, progress, asOf }.
+  function heroStatus(latest, lastPoolOn, settings, nowMs, stayLabel) {
+    if (!latest) return null;
+    settings = settings || {};
+    var at = Date.parse(latest.read_at);
+    var stale = nowMs - at > STALE_MS;
+    var offline = latest.online === false;
+    var pumpOn = latest.pool_pump === 1;
+    var temp = null, live = false, tempAt = null;
+    if (pumpOn && num(latest.pool_temp) !== null) { temp = num(latest.pool_temp); live = true; tempAt = at; }
+    else if (lastPoolOn && num(lastPoolOn.pool_temp) !== null) { temp = num(lastPoolOn.pool_temp); tempAt = Date.parse(lastPoolOn.read_at); }
+    var set = num(latest.pool_set_point);
+    var target = set !== null ? set : num(settings.pool_target_temp);
+    var firing = latest.pool_heater === 1;
+    var holding = latest.pool_heater === 3;
+    var rate = num(settings.heat_rate_f_per_hr);
+    var forWho = stayLabel ? ' for ' + stayLabel : '';
+
+    var pill;
+    if (stale) pill = { kind: 'warn', text: 'No data' };
+    else if (offline) pill = { kind: 'warn', text: 'Offline' };
+    else if (firing) pill = { kind: 'heat', text: 'Heating' };
+    else if (!pumpOn) pill = { kind: 'idle', text: 'Pump off' };
+    else pill = { kind: 'idle', text: 'Idle' };
+
+    var sentence;
+    if (stale) sentence = 'No new reading since ' + fmtWhen(at, nowMs) + ' \u2014 the logger may be down.';
+    else if (offline) sentence = 'The controller was offline at the last reading (' + fmtTime(at) + ').';
+    else if (firing && target !== null) {
+      sentence = 'Heating to ' + target + '\u00b0' + forWho;
+      if (temp !== null && live && rate > 0 && temp < target) {
+        var eta = Math.ceil((nowMs + (target - temp) / rate * HOUR) / (5 * MIN)) * 5 * MIN;
+        sentence += ' \u2014 on target by about ' + (nyDateStr(eta) === nyDateStr(nowMs) ? fmtTime(eta) : fmtWhen(eta, nowMs));
+      } else if (temp !== null && temp >= target) sentence += ' \u2014 at target';
+      sentence += '.';
+    } else if (holding && target !== null) sentence = 'Heater on, holding ' + target + '\u00b0' + forWho + '.';
+    else if (!pumpOn) sentence = 'Pump off' + (tempAt !== null ? ' \u2014 water temperature from ' + fmtWhen(tempAt, nowMs) : '') + '.';
+    else sentence = 'Heater off, pump running' + (target !== null ? ' \u00b7 set point ' + target + '\u00b0' : '') + '.';
+
+    var progress = temp !== null && target !== null ? Math.max(0, Math.min(1, (temp - (target - 20)) / 20)) : null;
+    return {
+      temp: temp, live: live, target: target, firing: firing, pill: pill, sentence: sentence,
+      progress: progress, asOf: 'Updated ' + fmtWhen(at, nowMs),
+    };
+  }
+
   var core = {
     TZ: TZ, RANGES: RANGES, FEE_PER_NIGHT: FEE_PER_NIGHT, LOGGING_START: LOGGING_START,
     num: num, round: round, median: median, slope: slope,
@@ -513,89 +564,87 @@
     lineSegments: lineSegments, stepSegments: stepSegments, laneSegments: laneSegments,
     nearestIndex: nearestIndex, aggregateBuckets: aggregateBuckets,
     estimateRates: estimateRates, ratesToSave: ratesToSave,
-    describeStatus: describeStatus, stayRows: stayRows,
+    describeStatus: describeStatus, stayRows: stayRows, heroStatus: heroStatus,
   };
 
   // ═════════════════════════════════ DOM ═════════════════════════════════════
   var SVGNS = 'http://www.w3.org/2000/svg';
   var COLORS = {
-    pool: '#257de0',     // categorical slot 1
-    air: '#f47230',      // slot 2
-    pump: '#00b894',     // slot 3
-    heater: '#f2a600',   // slot 4
-    spa: '#ee7fac',      // slot 5
-    ink: '#2d2926', ink2: '#6b6460', grid: '#eee7e0', axis: '#d4c4b0', track: '#f4efea',
+    pool: '#006039',     // racing green (app tint) — the hero series
+    air: '#8E5CC7',      // violet: well apart from green and the heating orange
+    heater: '#E2701B',   // heating orange (heating state only)
+    pump: '#5d9c7d',     // soft green lane (labelled lane, not a line)
+    spa: '#c2467f',
+    ink: '#2d2926', ink2: '#5c5550', set: '#9a8d6c', grid: '#f1e8d2', axis: '#e3d6b5', track: '#f3ead3',
+    pumpOff: '#f8f2e3',
   };
   var LANES = [
-    { key: 'pumpMin', label: 'Pool pump', color: COLORS.pump },
-    { key: 'heatMin', label: 'Pool heater firing', color: COLORS.heater },
-    { key: 'spaHeatMin', label: 'Spa heater', color: COLORS.spa },
+    { key: 'heatMin', label: 'Heater firing', color: COLORS.heater },
+    { key: 'pumpMin', label: 'Pump', color: COLORS.pump },
+    { key: 'spaHeatMin', label: 'Spa heater', color: COLORS.spa, onlyIfAny: true },
   ];
+  var RANGE_KEYS = ['24h', '7d', '30d'];
+  var RANGE_LABEL = { '24h': '24H', '3d': '3D', '7d': '7D', '30d': '30D' };
 
   var CSS = [
-    '#owner-charts{--oc-pool:' + COLORS.pool + ';--oc-air:' + COLORS.air + ';--oc-pump:' + COLORS.pump + ';--oc-heater:' + COLORS.heater + ';--oc-spa:' + COLORS.spa + ';margin-top:.875rem}',
-    '#owner-charts .oc-warn{background:#fff6e5;border:1px solid #f3d9a4;color:#7a5512;border-radius:var(--radius-sm);padding:.6rem .85rem;font-size:.8rem;margin-bottom:.75rem}',
-    '#owner-charts .oc-warn::before{content:"\\26A0\\FE0E  "}',
-    '#owner-charts .oc-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.625rem}',
-    '#owner-charts .oc-tile{background:var(--white);border-radius:var(--radius);box-shadow:var(--shadow);padding:.85rem 1rem;min-width:0}',
-    '#owner-charts .oc-tile.oc-hero{grid-column:1/-1}',
-    '#owner-charts .oc-tile-label{font-size:.66rem;text-transform:uppercase;letter-spacing:.09em;color:var(--charcoal-light)}',
-    '#owner-charts .oc-tile-value{font-family:var(--font-sans);font-weight:600;font-size:1.35rem;margin-top:.2rem;line-height:1.2}',
-    '#owner-charts .oc-hero .oc-tile-value{font-size:2.1rem}',
-    '#owner-charts .oc-tile-sub{font-size:.72rem;color:var(--charcoal-light);margin-top:.15rem}',
-    '@media (min-width:640px){#owner-charts .oc-tiles{grid-template-columns:repeat(5,minmax(0,1fr))}#owner-charts .oc-tile.oc-hero{grid-column:auto}#owner-charts .oc-hero .oc-tile-value{font-size:1.6rem}}',
-    '#owner-charts .oc-card{background:var(--white);border-radius:var(--radius);box-shadow:var(--shadow);padding:1rem 1rem 1.1rem;margin-top:.875rem}',
-    '#owner-charts .oc-card-head{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}',
-    '#owner-charts .oc-card-title{font-family:var(--font-serif);font-size:1.15rem}',
-    '#owner-charts .oc-card-sub{font-size:.74rem;color:var(--charcoal-light);margin-top:.15rem}',
-    '#owner-charts .oc-seg{display:inline-flex;background:var(--blush);border-radius:999px;padding:3px;gap:2px}',
-    '#owner-charts .oc-seg button{border:0;background:transparent;font-family:var(--font-sans);font-size:.78rem;font-weight:500;color:var(--charcoal-light);padding:.35rem .8rem;border-radius:999px;cursor:pointer;min-width:44px;min-height:32px}',
-    '#owner-charts .oc-seg button[aria-pressed="true"]{background:var(--white);color:var(--charcoal);box-shadow:0 1px 3px rgba(45,41,38,.15)}',
-    '#owner-charts .oc-legend{display:flex;flex-wrap:wrap;gap:.35rem .9rem;margin:.75rem 0 .25rem;font-size:.72rem;color:var(--charcoal-light)}',
-    '#owner-charts .oc-key{display:inline-flex;align-items:center;gap:.35rem}',
-    '#owner-charts .oc-key i{display:inline-block;width:14px;height:0;border-top:2px solid}',
-    '#owner-charts .oc-key i.oc-dash{border-top:1.5px dashed var(--charcoal-light)}',
-    '#owner-charts .oc-key i.oc-box{height:8px;border:0;border-radius:2px}',
-    '#owner-charts .oc-chart{position:relative;transition:opacity .2s}',
-    '#owner-charts .oc-chart.oc-busy{opacity:.5}',
-    '#owner-charts .oc-chart svg{display:block;width:100%;height:auto;touch-action:pan-y;-webkit-user-select:none;user-select:none;font-family:var(--font-sans)}',
-    '#owner-charts .oc-chart svg:focus{outline:none}',
-    '#owner-charts .oc-chart svg:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}',
-    '#owner-charts .oc-tip{position:absolute;top:0;pointer-events:none;background:var(--white);border:1px solid rgba(45,41,38,.12);box-shadow:var(--shadow-lg);border-radius:var(--radius-sm);padding:.5rem .65rem;font-size:.74rem;min-width:150px;display:none;z-index:2}',
-    '#owner-charts .oc-tip.show{display:block}',
-    '#owner-charts .oc-tip-time{color:var(--charcoal-light);margin-bottom:.3rem;white-space:nowrap}',
-    '#owner-charts .oc-tip-row{display:flex;align-items:center;gap:.4rem;white-space:nowrap;line-height:1.55}',
-    '#owner-charts .oc-tip-row i{display:inline-block;width:10px;height:0;border-top:2px solid}',
-    '#owner-charts .oc-tip-row b{font-weight:600;color:var(--charcoal)}',
-    '#owner-charts .oc-tip-row span{color:var(--charcoal-light)}',
-    '#owner-charts .oc-empty{padding:2.25rem 1rem;text-align:center;color:var(--charcoal-light);font-size:.84rem;line-height:1.55}',
-    '#owner-charts .oc-note{font-size:.72rem;color:var(--charcoal-light);margin-top:.4rem}',
-    '#owner-charts .oc-link{background:none;border:0;padding:.25rem 0;font-family:var(--font-sans);font-size:.76rem;color:var(--accent);cursor:pointer;text-decoration:underline;text-underline-offset:2px}',
-    '#owner-charts .oc-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin-top:.5rem}',
-    '#owner-charts table.oc-table{width:100%;border-collapse:collapse;font-size:.78rem}',
-    '#owner-charts .oc-table th,#owner-charts .oc-table td{padding:.5rem .6rem;text-align:left;border-bottom:1px solid var(--sand);white-space:nowrap}',
-    '#owner-charts .oc-table th{font-size:.64rem;text-transform:uppercase;letter-spacing:.07em;color:var(--charcoal-light);background:var(--blush);font-weight:500}',
-    '#owner-charts .oc-table td.oc-num,#owner-charts .oc-table th.oc-num{text-align:right;font-variant-numeric:tabular-nums}',
-    '#owner-charts .oc-table tfoot td{font-weight:600;border-bottom:0}',
-    '#owner-charts .oc-table td.oc-wrap{white-space:normal;min-width:7.5rem}',
-    '#owner-charts .oc-table .oc-sub{display:block;font-size:.68rem;color:var(--charcoal-light);margin-top:1px}',
-    '#owner-charts .oc-rates{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.625rem;margin-top:.75rem}',
-    '#owner-charts .oc-rate{background:var(--blush);border-radius:var(--radius-sm);padding:.75rem .85rem}',
-    '#owner-charts .oc-rate .oc-tile-value{font-size:1.5rem}',
-    '#owner-charts .oc-rate-meta{font-size:.72rem;color:var(--charcoal-light);margin-top:.2rem;line-height:1.45}',
-    '#owner-charts .oc-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin-top:.85rem}',
-    '#owner-charts .oc-btn{background:var(--charcoal);color:var(--white);border:0;border-radius:var(--radius-sm);padding:.55rem 1rem;font-family:var(--font-sans);font-size:.8rem;font-weight:500;cursor:pointer;min-height:40px}',
-    '#owner-charts .oc-btn.oc-ghost{background:transparent;color:var(--charcoal);border:1.5px solid var(--tan)}',
-    '#owner-charts .oc-btn:disabled{opacity:.4;cursor:not-allowed}',
-    '#owner-charts .oc-msg{font-size:.78rem;color:var(--charcoal-light)}',
-    '#owner-charts .oc-msg.oc-ok{color:#166534}',
-    '#owner-charts .oc-msg.oc-err{color:#b91c1c}',
-    '#owner-charts .oc-err{color:#b91c1c;font-size:.82rem;padding:.5rem 0}',
+    '.oc{--oc-pool:' + COLORS.pool + ';--oc-air:' + COLORS.air + ';--oc-heater:' + COLORS.heater + ';--oc-pump:' + COLORS.pump + ';--oc-spa:' + COLORS.spa + '}',
+    '#owner-charts{display:flex;flex-direction:column;gap:12px}',
+    '.oc .oc-warn{background:var(--warn-bg);color:var(--warn-text);border-radius:14px;padding:10px 14px;font-size:15px;line-height:1.4}',
+    // Hero
+    '.oc .oc-hero{display:flex;flex-direction:column;gap:14px;padding:18px 18px 16px}',
+    '.oc .oc-hero-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}',
+    '.oc .oc-hero-l{font-size:13px;font-weight:600;color:var(--label-2)}',
+    '.oc .oc-hero-temp{font-size:64px;font-weight:300;letter-spacing:-2px;line-height:1;font-variant-numeric:tabular-nums;margin-top:2px}',
+    '.oc .oc-hero-temp small{font-size:15px;font-weight:500;letter-spacing:0;color:var(--label-2);margin-left:6px;vertical-align:top;position:relative;top:10px}',
+    '.oc .oc-hero .bar>i{background:linear-gradient(90deg,var(--tint),var(--heat))}',
+    '.oc .oc-hero .bar.cool>i{background:var(--tint)}',
+    '.oc .oc-hero-text{font-size:15px;color:#3d3733;line-height:1.4}',
+    '.oc .oc-hero-text strong{font-weight:600;color:var(--label)}',
+    '.oc .oc-hero-asof{font-size:12px;color:var(--label-2);margin-top:-8px}',
+    // Chart card
+    '.oc .oc-chart-card{display:flex;flex-direction:column;gap:10px;padding:14px 16px 12px}',
+    '.oc .oc-head{display:flex;justify-content:space-between;align-items:center;gap:12px}',
+    '.oc .oc-title{font-size:17px;font-weight:600}',
+    '.oc .oc-legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--label-2)}',
+    '.oc .oc-key{display:inline-flex;align-items:center;gap:5px}',
+    '.oc .oc-key i{display:inline-block;width:14px;height:0;border-top:2.5px solid;border-radius:2px}',
+    '.oc .oc-key i.oc-dash{border-top:1.5px dashed ' + COLORS.set + '}',
+    '.oc .oc-key i.oc-box{height:7px;border:0;border-radius:3px}',
+    '.oc .oc-key i.oc-band{height:10px;width:12px;border:1px solid var(--sep);background:' + COLORS.pumpOff + ';border-radius:2px}',
+    '.oc .oc-chart{position:relative;transition:opacity .2s}',
+    '.oc .oc-chart.oc-busy{opacity:.5}',
+    '.oc .oc-chart svg{display:block;width:100%;height:auto;touch-action:pan-y;-webkit-user-select:none;user-select:none;font-family:var(--font)}',
+    '.oc .oc-chart svg:focus{outline:none}',
+    '.oc .oc-chart svg:focus-visible{outline:2px solid var(--tint);outline-offset:2px;border-radius:4px}',
+    '.oc .oc-tip{position:absolute;top:0;pointer-events:none;background:rgba(255,255,255,.97);border:1px solid var(--hair);box-shadow:0 6px 24px rgba(45,41,38,.14);border-radius:12px;padding:8px 10px;font-size:12px;min-width:150px;display:none;z-index:2}',
+    '.oc .oc-tip.show{display:block}',
+    '.oc .oc-tip-time{color:var(--label-2);margin-bottom:4px;white-space:nowrap;font-weight:600}',
+    '.oc .oc-tip-row{display:flex;align-items:center;gap:6px;white-space:nowrap;line-height:1.6}',
+    '.oc .oc-tip-row i{display:inline-block;width:10px;height:0;border-top:2.5px solid;border-radius:2px}',
+    '.oc .oc-tip-row b{font-weight:600;color:var(--label);font-variant-numeric:tabular-nums}',
+    '.oc .oc-tip-row span{color:var(--label-2)}',
+    '.oc .oc-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}',
+    '.oc .oc-note{font-size:12px;color:var(--label-2)}',
+    '.oc .oc-link{background:none;border:0;min-height:44px;margin:-10px 0;padding:0 2px;font-size:13px;font-weight:500;color:var(--tint);cursor:pointer}',
+    '.oc .oc-empty{padding:28px 12px;text-align:center;color:var(--label-2);font-size:15px;line-height:1.5}',
+    '.oc table.oc-table{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}',
+    '.oc .oc-table th,.oc .oc-table td{padding:7px 3px;text-align:left;border-bottom:.5px solid var(--sep)}',
+    '.oc .oc-table th{font-size:11px;text-transform:uppercase;letter-spacing:.3px;color:var(--label-2);font-weight:600}',
+    '.oc .oc-table td.oc-num,.oc .oc-table th.oc-num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}',
+    '.oc .oc-table th:first-child{width:30%}',
+    '.oc .oc-err{color:var(--red);font-size:15px;padding:12px 16px}',
+    // Rates + per stay (render into other containers)
+    '.oc .oc-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:6px 16px 0}',
+    '.oc .oc-msg{font-size:13px;color:var(--label-2);line-height:1.35}',
+    '.oc .oc-msg.oc-ok{color:var(--ok)}',
+    '.oc .oc-msg.oc-err{color:var(--red);padding:0}',
+    '.oc .oc-total .row-text .t{font-weight:600}',
   ].join('\n');
 
   var state = {
     built: false, range: '24h', series: [], from: 0, to: 0, xFrom: 0, settings: null,
     rates: null, chartReq: 0, timer: null, el: {}, hoverIdx: -1, tipPinned: false, lastWidth: 0,
+    status: null, heroSettings: null, stayData: null,
   };
 
   function h(tag, cls, text) {
@@ -612,6 +661,11 @@
   }
   function client() { return root.sb; }
   function errText(err) { return (err && (err.message || err.hint)) || String(err || 'unknown error'); }
+  function section(title) {
+    var sec = h('section', 'section');
+    if (title) sec.appendChild(h('h2', 'section-h', title));
+    return sec;
+  }
 
   function injectCss() {
     if (document.getElementById('owner-charts-css')) return;
@@ -621,30 +675,38 @@
     document.head.appendChild(st);
   }
 
-  function build(container) {
-    container.textContent = '';
+  // main: Pool tab container; ratesBox / staysBox: their own containers (fall back to main).
+  function build(main, ratesBox, staysBox) {
+    main.textContent = '';
+    [main, ratesBox, staysBox].forEach(function (c) { c.classList.add('oc'); });
     var el = state.el;
     el.warn = h('div', 'oc-warn'); el.warn.hidden = true;
-    el.tiles = h('div', 'oc-tiles');
-    el.tiles.appendChild(h('div', 'dash-loading', 'Loading\u2026'));
-    container.appendChild(el.warn);
-    container.appendChild(el.tiles);
+    el.warn.setAttribute('role', 'status');
+    main.appendChild(el.warn);
+
+    // Hero
+    el.hero = h('section', 'card oc-hero');
+    el.hero.setAttribute('aria-label', 'Pool water');
+    el.hero.appendChild(h('div', 'dash-loading', 'Loading\u2026'));
+    main.appendChild(el.hero);
+    el.tiles = h('div', 'tiles');
+    main.appendChild(el.tiles);
 
     // Chart card
-    var card = h('section', 'oc-card');
-    var head = h('div', 'oc-card-head');
-    var titles = h('div');
-    titles.appendChild(h('h3', 'oc-card-title', 'Temperatures'));
-    el.chartSub = h('p', 'oc-card-sub', '');
-    titles.appendChild(el.chartSub);
-    head.appendChild(titles);
-    var seg = h('div', 'oc-seg');
+    var card = h('section', 'card oc-chart-card');
+    card.setAttribute('aria-labelledby', 'oc-chart-title');
+    var head = h('div', 'oc-head');
+    var title = h('h2', 'oc-title', 'Temperature');
+    title.id = 'oc-chart-title';
+    head.appendChild(title);
+    var seg = h('div', 'seg');
     seg.setAttribute('role', 'group');
     seg.setAttribute('aria-label', 'Time range');
     el.rangeBtns = {};
     RANGE_KEYS.forEach(function (k) {
-      var b = h('button', null, RANGES[k].label);
+      var b = h('button', null, RANGE_LABEL[k]);
       b.type = 'button';
+      b.setAttribute('aria-label', RANGES[k].title);
       b.setAttribute('aria-pressed', k === state.range ? 'true' : 'false');
       b.addEventListener('click', function () { setRange(k); });
       el.rangeBtns[k] = b;
@@ -653,67 +715,75 @@
     head.appendChild(seg);
     card.appendChild(head);
 
-    var legend = h('div', 'oc-legend');
+    el.chart = h('div', 'oc-chart');
+    el.chart.appendChild(h('div', 'dash-loading', 'Loading\u2026'));
+    card.appendChild(el.chart);
+    el.legend = h('div', 'oc-legend');
+    card.appendChild(el.legend);
+    renderLegend(false);
+
+    var foot = h('div', 'oc-foot');
+    el.chartSub = h('p', 'oc-note', '');
+    foot.appendChild(el.chartSub);
+    el.tableToggle = h('button', 'oc-link', 'Show as table');
+    el.tableToggle.type = 'button';
+    el.tableToggle.setAttribute('aria-expanded', 'false');
+    el.tableToggle.addEventListener('click', function () {
+      var show = el.tableWrap.hidden;
+      el.tableWrap.hidden = !show;
+      el.tableToggle.textContent = show ? 'Hide table' : 'Show as table';
+      el.tableToggle.setAttribute('aria-expanded', show ? 'true' : 'false');
+      if (show) renderDataTable();
+    });
+    foot.appendChild(el.tableToggle);
+    card.appendChild(foot);
+    el.chartNote = h('p', 'oc-note');
+    el.chartNote.hidden = true;
+    card.appendChild(el.chartNote);
+    el.tableWrap = h('div', 'oc-scroll');
+    el.tableWrap.hidden = true;
+    card.appendChild(el.tableWrap);
+    main.appendChild(card);
+
+    // Learned rates
+    if (ratesBox !== main) ratesBox.textContent = '';
+    el.rates = section('Learned from readings');
+    el.rates.appendChild(h('div', 'dash-loading', 'Loading\u2026'));
+    ratesBox.appendChild(el.rates);
+
+    // Heating per stay
+    if (staysBox !== main) staysBox.textContent = '';
+    el.stays = section('Heating per stay');
+    el.stays.appendChild(h('div', 'dash-loading', 'Loading\u2026'));
+    staysBox.appendChild(el.stays);
+
+    state.built = true;
+  }
+
+  function renderLegend(hasSpa) {
+    var legend = state.el.legend;
+    legend.textContent = '';
     [
       { label: 'Pool water', color: COLORS.pool, kind: 'line' },
       { label: 'Air', color: COLORS.air, kind: 'line' },
       { label: 'Set point', kind: 'dash' },
-      { label: 'Pump', color: COLORS.pump, kind: 'box' },
       { label: 'Heater firing', color: COLORS.heater, kind: 'box' },
-      { label: 'Spa heater', color: COLORS.spa, kind: 'box' },
+      { label: 'Pump', color: COLORS.pump, kind: 'box' },
+      { label: 'Pump off', kind: 'band' },
+      hasSpa ? { label: 'Spa heater', color: COLORS.spa, kind: 'box' } : null,
     ].forEach(function (it) {
+      if (!it) return;
       var k = h('span', 'oc-key');
-      var sw = h('i', it.kind === 'dash' ? 'oc-dash' : it.kind === 'box' ? 'oc-box' : '');
+      var sw = h('i', it.kind === 'dash' ? 'oc-dash' : it.kind === 'box' ? 'oc-box' : it.kind === 'band' ? 'oc-band' : '');
       if (it.kind === 'line') sw.style.borderTopColor = it.color;
       if (it.kind === 'box') sw.style.background = it.color;
       k.appendChild(sw);
       k.appendChild(document.createTextNode(it.label));
       legend.appendChild(k);
     });
-    card.appendChild(legend);
-
-    el.chart = h('div', 'oc-chart');
-    el.chart.appendChild(h('div', 'dash-loading', 'Loading\u2026'));
-    card.appendChild(el.chart);
-    el.chartNote = h('p', 'oc-note');
-    el.chartNote.hidden = true;
-    card.appendChild(el.chartNote);
-    el.tableToggle = h('button', 'oc-link', 'Show as table');
-    el.tableToggle.type = 'button';
-    el.tableToggle.addEventListener('click', function () {
-      var show = el.tableWrap.hidden;
-      el.tableWrap.hidden = !show;
-      el.tableToggle.textContent = show ? 'Hide table' : 'Show as table';
-      if (show) renderDataTable();
-    });
-    card.appendChild(el.tableToggle);
-    el.tableWrap = h('div', 'oc-scroll');
-    el.tableWrap.hidden = true;
-    card.appendChild(el.tableWrap);
-    container.appendChild(card);
-
-    // Learned rates card
-    var rc = h('section', 'oc-card');
-    rc.appendChild(h('h3', 'oc-card-title', 'Learned rates'));
-    rc.appendChild(h('p', 'oc-card-sub', 'Estimated from the last ' + RATE_DAYS + ' days of readings. The automation uses these to decide when to start heating.'));
-    el.rates = h('div');
-    el.rates.appendChild(h('div', 'dash-loading', 'Loading\u2026'));
-    rc.appendChild(el.rates);
-    container.appendChild(rc);
-
-    // Heating per stay
-    var sc = h('section', 'oc-card');
-    sc.appendChild(h('h3', 'oc-card-title', 'Heating per stay'));
-    sc.appendChild(h('p', 'oc-card-sub', 'Stays with paid pool heating. Heater hours count from 2 days before check-in until 10 AM on check-out day; fee is $' + FEE_PER_NIGHT + ' per night.'));
-    el.stays = h('div');
-    el.stays.appendChild(h('div', 'dash-loading', 'Loading\u2026'));
-    sc.appendChild(el.stays);
-    container.appendChild(sc);
-
-    state.built = true;
   }
 
-  // ── Status tiles ──────────────────────────────────────────────────────────
+  // ── Status: hero + tiles ──────────────────────────────────────────────────
   var STATUS_COLS = 'read_at,online,air_temp,pool_temp,pool_set_point,pool_pump,pool_heater,spa_pump,spa_heater,swc_present,swc_output_pct,swc_status';
   function loadStatus() {
     var sb = client();
@@ -721,26 +791,96 @@
       sb.from('pool_readings').select(STATUS_COLS).order('read_at', { ascending: false }).limit(1),
       sb.from('pool_readings').select('read_at,pool_temp').eq('pool_pump', 1).not('pool_temp', 'is', null)
         .order('read_at', { ascending: false }).limit(1),
+      sb.from('owner_settings').select('pool_target_temp,heat_rate_f_per_hr').eq('id', 1).maybeSingle(),
     ]).then(function (res) {
-      var el = state.el;
       if (res[0].error) throw res[0].error;
-      var latest = (res[0].data || [])[0] || null;
-      var lastOn = res[1].error ? null : ((res[1].data || [])[0] || null);
-      var st = describeStatus(latest, lastOn, Date.now());
-      el.warn.hidden = !st.warning;
-      el.warn.textContent = st.warning || '';
-      el.tiles.textContent = '';
-      st.tiles.forEach(function (t, i) {
-        var tile = h('div', 'oc-tile' + (i === 0 ? ' oc-hero' : ''));
-        tile.appendChild(h('div', 'oc-tile-label', t.label));
-        tile.appendChild(h('div', 'oc-tile-value', t.value));
-        tile.appendChild(h('div', 'oc-tile-sub', t.sub));
-        el.tiles.appendChild(tile);
-      });
-      if (!st.tiles.length) el.tiles.appendChild(h('div', 'oc-empty', 'No readings logged yet. They start arriving once a minute after the pool-health cron runs.'));
+      state.status = {
+        latest: (res[0].data || [])[0] || null,
+        lastOn: res[1].error ? null : ((res[1].data || [])[0] || null),
+      };
+      if (!res[2].error && res[2].data) state.heroSettings = res[2].data;
+      renderStatus();
     }).catch(function (err) {
-      state.el.tiles.textContent = '';
-      state.el.tiles.appendChild(h('div', 'oc-err', 'Could not load the current status: ' + errText(err)));
+      state.el.hero.textContent = '';
+      state.el.hero.appendChild(h('div', 'oc-err', 'Could not load the current status: ' + errText(err)));
+    });
+  }
+
+  // Name of the heated stay in progress (booking codes like "HMZH5QM3FF" are not names).
+  function currentStayLabel() {
+    var rows = state.stayData ? state.stayData.rows : [];
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].status === 'in progress' && rows[i].label && !/^[A-Z0-9]{8,}$/.test(rows[i].label)) return rows[i].label;
+    }
+    return null;
+  }
+
+  function renderStatus() {
+    if (!state.status) return;
+    var el = state.el;
+    var now = Date.now();
+    var latest = state.status.latest;
+    var st = describeStatus(latest, state.status.lastOn, now);
+    var hero = heroStatus(latest, state.status.lastOn, state.heroSettings, now, currentStayLabel());
+    // The hero sentence carries the stale / offline warning; the banner is only for "no hero".
+    el.warn.hidden = !!hero || !st.warning;
+    el.warn.textContent = st.warning || '';
+    el.hero.textContent = '';
+    el.tiles.textContent = '';
+    if (!hero) {
+      el.hero.appendChild(h('div', 'oc-empty', 'No readings logged yet. They start arriving once a minute after the pool-health cron runs.'));
+      el.tiles.hidden = true;
+      return;
+    }
+    el.tiles.hidden = false;
+    var top = h('div', 'oc-hero-top');
+    var left = h('div');
+    left.appendChild(h('div', 'oc-hero-l', 'Pool water'));
+    var t = h('div', 'oc-hero-temp', hero.temp === null ? '\u2014' : Math.round(hero.temp) + '\u00b0');
+    if (hero.temp !== null && !hero.live) t.appendChild(h('small', null, 'last reading'));
+    left.appendChild(t);
+    top.appendChild(left);
+    var pill = h('span', 'pill ' + (hero.pill.kind === 'heat' ? 'heat' : hero.pill.kind === 'warn' ? 'warn' : ''));
+    if (hero.pill.kind === 'heat') {
+      pill.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 0 2 1 3 3 3 0-3-1-5 0-8z"/></svg>';
+    }
+    pill.appendChild(document.createTextNode(hero.pill.text));
+    top.appendChild(pill);
+    el.hero.appendChild(top);
+    if (hero.progress !== null) {
+      var bar = h('div', 'bar' + (hero.firing ? '' : ' cool'));
+      bar.setAttribute('aria-hidden', 'true');
+      var fill = h('i');
+      fill.style.width = Math.round(hero.progress * 100) + '%';
+      bar.appendChild(fill);
+      el.hero.appendChild(bar);
+    }
+    var txt = h('p', 'oc-hero-text');
+    // Bold the target temperature, as in "Heating to <b>90°</b> …"
+    var m = /^(.*?)(\d+\u00b0)(.*)$/.exec(hero.sentence);
+    if (m && hero.firing) {
+      txt.appendChild(document.createTextNode(m[1]));
+      txt.appendChild(h('strong', null, m[2]));
+      txt.appendChild(document.createTextNode(m[3]));
+    } else txt.textContent = hero.sentence;
+    el.hero.appendChild(txt);
+    el.hero.appendChild(h('p', 'oc-hero-asof', hero.asOf + (hero.target !== null && !hero.firing ? ' \u00b7 set point ' + hero.target + '\u00b0' : '')));
+
+    // Small tiles: Air · Pump · Salt cell
+    var air = latest.air_temp === null || latest.air_temp === undefined ? '\u2014' : Math.round(latest.air_temp) + '\u00b0';
+    var pumpOn = latest.pool_pump === 1;
+    var swc = st.tiles.filter(function (x) { return x.key === 'swc'; })[0] || { value: '\u2014', sub: '' };
+    [
+      { l: 'Air', v: air },
+      { l: 'Pump', v: latest.pool_pump == null ? '\u2014' : pumpOn ? 'On' : 'Off', cls: pumpOn ? 'good' : 'muted' },
+      { l: 'Salt cell', v: swc.value, cls: swc.value === '\u2014' ? 'muted' : '', title: swc.sub },
+    ].forEach(function (x) {
+      var tile = h('div', 'tile');
+      tile.appendChild(h('div', 'tile-l', x.l));
+      var v = h('div', 'tile-v' + (x.cls ? ' ' + x.cls : ''), x.v);
+      tile.appendChild(v);
+      if (x.title) tile.title = x.title;
+      el.tiles.appendChild(tile);
     });
   }
 
@@ -789,6 +929,18 @@
     });
   }
 
+  // Contiguous buckets with readings but the pool pump off the whole bucket: [{t0, t1}].
+  function pumpOffBands(series, bucketMin) {
+    var b = bucketMin * MIN, out = [];
+    series.forEach(function (x) {
+      if (!x.n || x.pumpMin > 0) return;
+      var last = out[out.length - 1];
+      if (last && last.t1 === x.t) last.t1 = x.t + b;
+      else out.push({ t0: x.t, t1: x.t + b });
+    });
+    return out;
+  }
+
   function renderChart() {
     var el = state.el;
     var cfg = RANGES[state.range];
@@ -805,15 +957,18 @@
       return;
     }
 
-    var W = Math.max(280, Math.round(el.chart.clientWidth || 320));
+    var hasSpa = series.some(function (b) { return b.spaHeatMin > 0; });
+    renderLegend(hasSpa);
+    var lanes = LANES.filter(function (l) { return !l.onlyIfAny || hasSpa; });
+
+    var W = Math.max(260, Math.round(el.chart.clientWidth || 320));
     state.lastWidth = W;
-    var M = { l: 34, r: 10, t: 14 };
-    var plotH = W < 480 ? 180 : 220;
-    var laneLabelH = 13, laneH = 8, laneGap = 6;
-    var lanesTop = M.t + plotH + 12;
-    var lanesH = LANES.length * (laneLabelH + laneH + laneGap);
-    var axisY = lanesTop + lanesH + 2;
-    var H = axisY + 20;
+    var M = { l: 30, r: 4, t: 16 };
+    var plotH = W < 480 ? 150 : 200;
+    var laneLabelH = 12, laneH = 6, laneGap = 6;
+    var lanesTop = M.t + plotH + 26;
+    var lanesH = lanes.length * (laneLabelH + laneH + laneGap);
+    var H = lanesTop + lanesH;
     var x0 = M.l, x1 = W - M.r;
     var xFrom = state.xFrom, xTo = state.to;
     var bMs = cfg.bucket * MIN;
@@ -829,6 +984,21 @@
       'aria-label': 'Pool water, air and set-point temperatures with pump and heater activity, ' + cfg.title + '. Use the left and right arrow keys to step through values, or show the table below.',
     });
 
+    // Pump-off bands (the pool temperature isn't measured while the pump is off)
+    pumpOffBands(series, cfg.bucket).forEach(function (bd) {
+      var bx0 = X(bd.t0), bx1 = X(bd.t1);
+      s('rect', { x: bx0, y: M.t, width: Math.max(0.5, bx1 - bx0), height: plotH, fill: COLORS.pumpOff }, svg);
+      if (bx1 - bx0 > 56) {
+        var tx = s('text', { x: (bx0 + bx1) / 2, y: M.t + plotH - 6, 'text-anchor': 'middle', 'font-size': 10, fill: COLORS.ink2 }, svg);
+        tx.textContent = 'Pump off';
+      }
+    });
+
+    // Heater firing wash in the plot (faint), so heating lines up with the temperature rise
+    laneSegments(series, 'heatMin', cfg.bucket).forEach(function (sg) {
+      s('rect', { x: X(sg.t0), y: M.t, width: Math.max(0.5, X(sg.t1) - X(sg.t0)), height: plotH, fill: COLORS.heater, 'fill-opacity': (0.10 * sg.frac).toFixed(3) }, svg);
+    });
+
     // Grid + y labels
     ys.ticks.forEach(function (v) {
       s('line', { x1: x0, x2: x1, y1: Y(v), y2: Y(v), stroke: COLORS.grid, 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
@@ -836,12 +1006,7 @@
       tx.textContent = v + '\u00b0';
     });
 
-    // Heater firing wash in the plot (faint), so heating lines up with the temperature rise
-    laneSegments(series, 'heatMin', cfg.bucket).forEach(function (sg) {
-      s('rect', { x: X(sg.t0), y: M.t, width: Math.max(0.5, X(sg.t1) - X(sg.t0)), height: plotH, fill: COLORS.heater, 'fill-opacity': (0.12 * sg.frac).toFixed(3) }, svg);
-    });
-
-    // Set point (dashed reference, secondary ink) + its name and number at the right end
+    // Set point (dashed reference) + its name and number at the right end
     var setSegs = stepSegments(series, 'set', cfg.bucket);
     if (setSegs.length) {
       var d = '';
@@ -849,53 +1014,55 @@
         var prev = setSegs[i - 1];
         d += (prev && prev.t1 === sg.t0 ? 'L' : 'M') + X(sg.t0).toFixed(1) + ' ' + Y(sg.v).toFixed(1) + 'H' + X(sg.t1).toFixed(1);
       });
-      s('path', { d: d, fill: 'none', stroke: COLORS.ink2, 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }, svg);
+      s('path', { d: d, fill: 'none', stroke: COLORS.set, 'stroke-width': 1.25, 'stroke-dasharray': '3 4' }, svg);
       var lastSet = setSegs[setSegs.length - 1];
       var lbl = s('text', { x: x1, y: Y(lastSet.v) - 5, 'text-anchor': 'end', 'font-size': 10.5, fill: COLORS.ink2 }, svg);
       lbl.textContent = 'Set ' + lastSet.v + '\u00b0';
     }
 
     // Lines: air under pool
-    [['air', COLORS.air], ['pool', COLORS.pool]].forEach(function (pair) {
-      var segs = lineSegments(series, pair[0], cfg.bucket);
+    var lastPool = null;
+    [['air', COLORS.air, 1.75], ['pool', COLORS.pool, 2.5]].forEach(function (tr) {
+      var segs = lineSegments(series, tr[0], cfg.bucket);
       var d2 = '';
       segs.forEach(function (sg) {
         sg.forEach(function (pt, i) { d2 += (i ? 'L' : 'M') + X(pt.t).toFixed(1) + ' ' + Y(pt.v).toFixed(1); });
         if (sg.length === 1) d2 += 'h0.01';
       });
-      if (d2) s('path', { d: d2, fill: 'none', stroke: pair[1], 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
+      if (d2) s('path', { d: d2, fill: 'none', stroke: tr[1], 'stroke-width': tr[2], 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
+      if (tr[0] === 'pool' && segs.length) { var ls = segs[segs.length - 1]; lastPool = ls[ls.length - 1]; }
+    });
+    if (lastPool) s('circle', { cx: X(lastPool.t), cy: Y(lastPool.v), r: 4, fill: COLORS.pool, stroke: '#fff', 'stroke-width': 2 }, svg);
+
+    // X axis
+    s('line', { x1: x0, x2: x1, y1: M.t + plotH, y2: M.t + plotH, stroke: COLORS.axis, 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+    var maxTicks = Math.max(3, Math.floor((x1 - x0) / 60));
+    timeTicks(xFrom, xTo, maxTicks).forEach(function (tk) {
+      var x = X(tk.t);
+      if (tk.major) s('line', { x1: x, x2: x, y1: M.t, y2: M.t + plotH, stroke: COLORS.grid, 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
+      var anchor = x < x0 + 20 ? 'start' : x > x1 - 20 ? 'end' : 'middle';
+      var t = s('text', { x: x, y: M.t + plotH + 15, 'text-anchor': anchor, 'font-size': 10.5, fill: COLORS.ink2, 'font-weight': tk.major ? 600 : 400 }, svg);
+      t.textContent = tk.label;
     });
 
     // Activity lanes (duty cycle per bucket: full height = on the whole bucket)
-    LANES.forEach(function (lane, li) {
+    lanes.forEach(function (lane, li) {
       var top = lanesTop + li * (laneLabelH + laneH + laneGap);
       var tl = s('text', { x: x0, y: top + 9, 'font-size': 10, fill: COLORS.ink2 }, svg);
       tl.textContent = lane.label;
       var ty = top + laneLabelH;
-      s('rect', { x: x0, y: ty, width: x1 - x0, height: laneH, rx: 2, fill: COLORS.track }, svg);
+      s('rect', { x: x0, y: ty, width: x1 - x0, height: laneH, rx: 3, fill: COLORS.track }, svg);
       laneSegments(series, lane.key, cfg.bucket).forEach(function (sg) {
         var hgt = Math.max(1.5, laneH * sg.frac);
-        s('rect', { x: X(sg.t0), y: ty + laneH - hgt, width: Math.max(0.75, X(sg.t1) - X(sg.t0)), height: hgt, fill: lane.color }, svg);
+        s('rect', { x: X(sg.t0), y: ty + laneH - hgt, width: Math.max(0.75, X(sg.t1) - X(sg.t0)), height: hgt, rx: Math.min(3, hgt / 2), fill: lane.color }, svg);
       });
-    });
-
-    // X axis
-    s('line', { x1: x0, x2: x1, y1: M.t + plotH, y2: M.t + plotH, stroke: COLORS.axis, 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
-    var maxTicks = Math.max(3, Math.floor((x1 - x0) / 58));
-    timeTicks(xFrom, xTo, maxTicks).forEach(function (tk) {
-      var x = X(tk.t);
-      s('line', { x1: x, x2: x, y1: M.t + plotH, y2: M.t + plotH + 4, stroke: COLORS.axis, 'stroke-width': 1 }, svg);
-      if (tk.major) s('line', { x1: x, x2: x, y1: M.t, y2: M.t + plotH, stroke: COLORS.grid, 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, svg);
-      var anchor = x < x0 + 20 ? 'start' : x > x1 - 20 ? 'end' : 'middle';
-      var t = s('text', { x: x, y: axisY + 12, 'text-anchor': anchor, 'font-size': 10.5, fill: COLORS.ink2, 'font-weight': tk.major ? 600 : 400 }, svg);
-      t.textContent = tk.label;
     });
 
     // Crosshair layer + hit area
     var cross = s('g', { 'pointer-events': 'none', visibility: 'hidden' }, svg);
-    var crossLine = s('line', { y1: M.t, y2: lanesTop + lanesH - laneGap, stroke: COLORS.ink, 'stroke-width': 1, 'stroke-opacity': 0.55 }, cross);
+    var crossLine = s('line', { y1: M.t, y2: H - laneGap / 2, stroke: COLORS.ink, 'stroke-width': 1, 'stroke-opacity': 0.45 }, cross);
     var dotAir = s('circle', { r: 4, fill: COLORS.air, stroke: '#fff', 'stroke-width': 2 }, cross);
-    var dotPool = s('circle', { r: 4, fill: COLORS.pool, stroke: '#fff', 'stroke-width': 2 }, cross);
+    var dotPool = s('circle', { r: 4.5, fill: COLORS.pool, stroke: '#fff', 'stroke-width': 2 }, cross);
     var hit = s('rect', { x: x0, y: 0, width: x1 - x0, height: H, fill: 'transparent' }, svg);
 
     el.chart.appendChild(svg);
@@ -957,7 +1124,7 @@
     function row(color, dashed, value, label) {
       var r = h('div', 'oc-tip-row');
       var k = h('i');
-      if (dashed) k.style.borderTop = '1.5px dashed ' + COLORS.ink2; else k.style.borderTopColor = color;
+      if (dashed) k.style.borderTop = '1.5px dashed ' + COLORS.set; else k.style.borderTopColor = color;
       r.appendChild(k);
       r.appendChild(h('b', null, value));
       r.appendChild(h('span', null, label));
@@ -972,8 +1139,8 @@
     row(COLORS.pool, false, b.pool === null ? 'pump off' : deg(b.pool), 'pool water');
     row(COLORS.air, false, deg(b.air), 'air');
     row(null, true, deg(b.set), 'set point');
-    row(COLORS.pump, false, mins(b.pumpMin), 'pump');
     row(COLORS.heater, false, mins(b.heatMin), 'heater firing');
+    row(COLORS.pump, false, mins(b.pumpMin), 'pump');
     if (b.spaHeatMin || b.spaPumpMin) row(COLORS.spa, false, mins(b.spaHeatMin), 'spa heater');
   }
   function fmtDur(m) {
@@ -981,18 +1148,28 @@
     var hrs = Math.floor(m / 60), mm = Math.round(m % 60);
     return hrs + ' h' + (mm ? ' ' + mm + ' min' : '');
   }
+  function fmtDurShort(m) {
+    if (!m) return '\u2014';
+    if (m < 60) return Math.round(m) + 'm';
+    var hrs = Math.floor(m / 60), mm = Math.round(m % 60);
+    return hrs + 'h' + (mm ? ' ' + mm + 'm' : '');
+  }
 
-  // Table view of the chart (coarser rows so it stays readable on a phone).
+  // Table view of the chart (coarser rows so it fits a phone without scrolling sideways).
   var TABLE_STEP = { '24h': 60, '3d': 180, '7d': 360, '30d': 1440 };
   function renderDataTable() {
     var wrap = state.el.tableWrap;
     wrap.textContent = '';
     var rows = aggregateBuckets(state.series.filter(function (b) { return b.n > 0; }), TABLE_STEP[state.range]);
     if (!rows.length) { wrap.appendChild(h('p', 'oc-note', 'No readings in this range.')); return; }
+    var hasSpa = rows.some(function (r) { return r.spaHeatMin > 0; });
     var tbl = h('table', 'oc-table');
+    var cap = h('caption', 'sr-only', 'Pool readings, ' + RANGES[state.range].title);
+    tbl.appendChild(cap);
     var thead = h('thead'), tr = h('tr');
-    [['Time', ''], ['Pool', 'oc-num'], ['Air', 'oc-num'], ['Set', 'oc-num'], ['Pump', 'oc-num'], ['Heater', 'oc-num'], ['Spa heat', 'oc-num']]
-      .forEach(function (c) { tr.appendChild(h('th', c[1], c[0])); });
+    var cols = [['Time', ''], ['Pool', 'oc-num'], ['Air', 'oc-num'], ['Set', 'oc-num'], ['Pump', 'oc-num'], ['Heat', 'oc-num']];
+    if (hasSpa) cols.push(['Spa', 'oc-num']);
+    cols.forEach(function (c) { var th = h('th', c[1], c[0]); th.scope = 'col'; tr.appendChild(th); });
     thead.appendChild(tr); tbl.appendChild(thead);
     var tbody = h('tbody');
     var daily = TABLE_STEP[state.range] >= 1440;
@@ -1003,16 +1180,16 @@
         [r.pool === null ? '\u2014' : r.pool.toFixed(1) + '\u00b0', 'oc-num'],
         [r.air === null ? '\u2014' : r.air.toFixed(1) + '\u00b0', 'oc-num'],
         [r.set === null ? '\u2014' : r.set + '\u00b0', 'oc-num'],
-        [r.pumpMin ? fmtDur(r.pumpMin) : '\u2014', 'oc-num'],
-        [r.heatMin ? fmtDur(r.heatMin) : '\u2014', 'oc-num'],
-        [r.spaHeatMin ? fmtDur(r.spaHeatMin) : '\u2014', 'oc-num'],
+        [fmtDurShort(r.pumpMin), 'oc-num'],
+        [fmtDurShort(r.heatMin), 'oc-num'],
       ];
+      if (hasSpa) cells.push([fmtDurShort(r.spaHeatMin), 'oc-num']);
       cells.forEach(function (c) { row.appendChild(h('td', c[1], c[0])); });
       tbody.appendChild(row);
     });
     tbl.appendChild(tbody);
     wrap.appendChild(tbl);
-    wrap.appendChild(h('p', 'oc-note', 'Pool water averages only minutes with the pump running. Pump / heater columns are time on within each row.'));
+    wrap.appendChild(h('p', 'oc-note', 'Pool water averages only minutes with the pump running. Pump / heat columns are time on within each row.'));
   }
 
   // ── Learned rates ─────────────────────────────────────────────────────────
@@ -1035,41 +1212,54 @@
       state.rates = estimateRates(series, RATE_BUCKET);
       renderRates();
     }).catch(function (err) {
-      state.el.rates.textContent = '';
+      clearAfterHeader(state.el.rates);
       state.el.rates.appendChild(h('div', 'oc-err', 'Could not estimate rates: ' + errText(err)));
     });
+  }
+
+  function clearAfterHeader(sec) {
+    while (sec.children.length > 1) sec.removeChild(sec.lastChild);
   }
 
   function renderRates() {
     var el = state.el.rates;
     var rates = state.rates, settings = state.settings || {};
-    el.textContent = '';
-    var grid = h('div', 'oc-rates');
-    function box(title, part, unitWord, current, needText) {
-      var b = h('div', 'oc-rate');
-      b.appendChild(h('div', 'oc-tile-label', title));
+    if (!rates) return;
+    clearAfterHeader(el);
+    var group = h('div', 'group');
+    function rateRow(title, part, unitWord, current, needText) {
+      var r = h('div', 'row');
+      r.style.alignItems = 'flex-start';
+      var txt = h('div', 'row-text');
+      txt.appendChild(h('span', 't', title));
+      var meta;
       if (part.enough && part.median !== null) {
-        b.appendChild(h('div', 'oc-tile-value', part.median.toFixed(2) + ' \u00b0F/hr'));
         var range = part.count > 1 ? ' (range ' + part.min.toFixed(2) + '\u2013' + part.max.toFixed(2) + ')' : '';
-        b.appendChild(h('div', 'oc-rate-meta', 'Median of ' + part.count + ' ' + unitWord + (part.count === 1 ? '' : 's') + range + '.'));
+        meta = 'Median of ' + part.count + ' ' + unitWord + (part.count === 1 ? '' : 's') + range + '.';
       } else {
-        b.appendChild(h('div', 'oc-tile-value', '\u2014'));
-        b.appendChild(h('div', 'oc-rate-meta', 'Not enough data yet: ' + needText + ' (found ' + part.count + ').'));
+        meta = 'Not enough data yet: ' + needText + ' (found ' + part.count + ').';
       }
-      if (current !== null && current !== undefined) b.appendChild(h('div', 'oc-rate-meta', 'Automation uses ' + Number(current).toFixed(2) + ' \u00b0F/hr.'));
-      grid.appendChild(b);
+      if (current !== null && current !== undefined) meta += ' Automation uses ' + Number(current).toFixed(2) + ' \u00b0F/hr.';
+      txt.appendChild(h('span', 's', meta));
+      r.appendChild(txt);
+      var trail = h('div', 'row-trail');
+      trail.appendChild(h('span', 't', part.enough && part.median !== null ? part.median.toFixed(2) : '\u2014'));
+      trail.appendChild(h('span', 's', '\u00b0F/hr'));
+      r.appendChild(trail);
+      group.appendChild(r);
     }
-    box('Heat-up', rates.heat, 'heating run', settings.heat_rate_f_per_hr,
+    rateRow('Heat-up', rates.heat, 'heating run', settings.heat_rate_f_per_hr,
       'needs ' + rates.minSamples + ' runs of 1 h or more with the heater firing and the pump on');
-    box('Overnight cool-down', rates.cool, 'night', settings.cool_rate_f_per_hr,
+    rateRow('Overnight cool-down', rates.cool, 'night', settings.cool_rate_f_per_hr,
       'needs ' + rates.minSamples + ' nights with the pump off for 4 h or more');
-    el.appendChild(grid);
+    el.appendChild(group);
 
     var save = ratesToSave(rates);
     var actions = h('div', 'oc-actions');
-    var btn = h('button', 'oc-btn', 'Use in automation');
+    var btn = h('button', 'btn-sm fill', 'Use in automation');
     btn.type = 'button';
     var msg = h('span', 'oc-msg');
+    msg.setAttribute('role', 'status');
     if (!Object.keys(save).length) {
       btn.disabled = true;
       msg.textContent = 'Available once there is enough data.';
@@ -1078,6 +1268,7 @@
     actions.appendChild(btn);
     actions.appendChild(msg);
     el.appendChild(actions);
+    el.appendChild(h('p', 'footnote', 'Estimated from the last ' + RATE_DAYS + ' days of readings. The automation uses the rates above to decide when to start heating.'));
   }
 
   function confirmSave(actions, save, settings) {
@@ -1086,8 +1277,9 @@
     if (save.heat_rate_f_per_hr !== undefined) parts.push('heat-up ' + save.heat_rate_f_per_hr.toFixed(2) + ' \u00b0F/hr (now ' + fmtRate(settings.heat_rate_f_per_hr) + ')');
     if (save.cool_rate_f_per_hr !== undefined) parts.push('cool-down ' + save.cool_rate_f_per_hr.toFixed(2) + ' \u00b0F/hr (now ' + fmtRate(settings.cool_rate_f_per_hr) + ')');
     var q = h('span', 'oc-msg', 'Set ' + parts.join(' and ') + '?');
-    var yes = h('button', 'oc-btn', 'Save');
-    var no = h('button', 'oc-btn oc-ghost', 'Cancel');
+    q.style.flexBasis = '100%';
+    var yes = h('button', 'btn-sm fill', 'Save');
+    var no = h('button', 'btn-sm', 'Cancel');
     yes.type = no.type = 'button';
     actions.appendChild(q); actions.appendChild(yes); actions.appendChild(no);
     no.addEventListener('click', renderRates);
@@ -1119,62 +1311,63 @@
     var since = addDaysStr(nyDateStr(Date.now()), -365);
     return client().rpc('pool_heating_by_stay', { p_since: since }).then(function (res) {
       if (res.error) throw res.error;
-      renderStays(stayRows(res.data, Date.now()));
+      state.stayData = stayRows(res.data, Date.now());
+      renderStays(state.stayData);
+      renderStatus();   // the hero names the heated stay in progress
     }).catch(function (err) {
-      state.el.stays.textContent = '';
+      clearAfterHeader(state.el.stays);
       state.el.stays.appendChild(h('div', 'oc-err', 'Could not load heating per stay: ' + errText(err)));
     });
   }
 
-  var SOURCE_TEXT = { airbnb: 'Airbnb', vrbo: 'VRBO', manual: 'Manual' };
+  var SOURCE_TEXT = { airbnb: 'Airbnb', vrbo: 'VRBO', manual: 'Direct' };
   function renderStays(data) {
     var el = state.el.stays;
-    el.textContent = '';
+    clearAfterHeader(el);
     if (!data.rows.length) {
-      el.appendChild(h('div', 'oc-empty', 'No stays with pool heating since logging started. Mark a stay as "pool heat" in Stays and it shows up here.'));
+      var g = h('div', 'group');
+      g.appendChild(h('div', 'empty', 'No stays with pool heating since logging started. Turn on \u201cPool heat\u201d for a stay and it shows up here.'));
+      el.appendChild(g);
       return;
     }
-    var wrap = h('div', 'oc-scroll');
-    var tbl = h('table', 'oc-table');
-    var thead = h('thead'), tr = h('tr');
-    [['Stay', ''], ['Nights', 'oc-num'], ['Heater', 'oc-num'], ['Fee', 'oc-num'], ['Per night', 'oc-num']]
-      .forEach(function (c) { tr.appendChild(h('th', c[1], c[0])); });
-    thead.appendChild(tr); tbl.appendChild(thead);
-    var tbody = h('tbody');
+    var group = h('div', 'group');
     var tot = { nights: 0, heater: 0, fee: 0, heatedNights: 0 };
     data.rows.forEach(function (r) {
-      var row = h('tr');
-      var c1 = h('td', 'oc-wrap');
-      c1.appendChild(document.createTextNode(r.label || '(no label)'));
-      c1.appendChild(h('span', 'oc-sub', fmtStayDates(r.checkIn, r.checkOut)));
-      var sub = [SOURCE_TEXT[r.source] || r.source];
+      var row = h('div', 'row');
+      var txt = h('div', 'row-text');
+      txt.appendChild(h('span', 't m', r.label || '(no label)'));
+      var sub = [fmtStayDates(r.checkIn, r.checkOut), SOURCE_TEXT[r.source] || r.source, r.nights + ' night' + (r.nights === 1 ? '' : 's')];
       if (r.status !== 'done') sub.push(r.status);
+      if (r.perNight !== null) sub.push(r.perNight.toFixed(1) + ' h/night');
       if (r.coverage !== null && r.coverage < 0.9) sub.push('data for ' + Math.round(r.coverage * 100) + '% of window');
-      c1.appendChild(h('span', 'oc-sub', sub.join(' \u00b7 ')));
-      row.appendChild(c1);
-      row.appendChild(h('td', 'oc-num', String(r.nights)));
-      var ht = h('td', 'oc-num', r.heaterHours === null ? '\u2014' : r.heaterHours.toFixed(1) + ' h');
+      txt.appendChild(h('span', 's', sub.join(' \u00b7 ')));
+      row.appendChild(txt);
+      var trail = h('div', 'row-trail');
+      var ht = h('span', 't', r.heaterHours === null ? '\u2014' : r.heaterHours.toFixed(1) + ' h');
       if (r.pumpHours !== null) ht.title = 'Pump ran ' + r.pumpHours.toFixed(1) + ' h';
-      row.appendChild(ht);
-      row.appendChild(h('td', 'oc-num', '$' + r.fee));
-      row.appendChild(h('td', 'oc-num', r.perNight === null ? '\u2014' : r.perNight.toFixed(1) + ' h'));
-      tbody.appendChild(row);
+      trail.appendChild(ht);
+      trail.appendChild(h('span', 's', '$' + r.fee + ' fee'));
+      row.appendChild(trail);
+      group.appendChild(row);
       tot.nights += r.nights; tot.fee += r.fee; tot.heater += r.heaterHours || 0;
       if (r.heaterHours !== null) tot.heatedNights += r.nights;
     });
-    tbl.appendChild(tbody);
     if (data.rows.length > 1) {
-      var tf = h('tfoot'), fr = h('tr');
-      fr.appendChild(h('td', '', 'Total'));
-      fr.appendChild(h('td', 'oc-num', String(tot.nights)));
-      fr.appendChild(h('td', 'oc-num', tot.heater.toFixed(1) + ' h'));
-      fr.appendChild(h('td', 'oc-num', '$' + tot.fee));
-      fr.appendChild(h('td', 'oc-num', tot.heatedNights ? (tot.heater / tot.heatedNights).toFixed(1) + ' h' : '\u2014'));
-      tf.appendChild(fr); tbl.appendChild(tf);
+      var fr = h('div', 'row oc-total');
+      var ft = h('div', 'row-text');
+      ft.appendChild(h('span', 't m', 'Total'));
+      ft.appendChild(h('span', 's', tot.nights + ' nights' + (tot.heatedNights ? ' \u00b7 ' + (tot.heater / tot.heatedNights).toFixed(1) + ' h/night' : '')));
+      fr.appendChild(ft);
+      var trl = h('div', 'row-trail');
+      trl.appendChild(h('span', 't', tot.heater.toFixed(1) + ' h'));
+      trl.appendChild(h('span', 's', '$' + tot.fee + ' fees'));
+      fr.appendChild(trl);
+      group.appendChild(fr);
     }
-    wrap.appendChild(tbl);
-    el.appendChild(wrap);
-    if (data.hidden) el.appendChild(h('p', 'oc-note', data.hidden + ' earlier stay' + (data.hidden === 1 ? '' : 's') + ' from before logging started not shown.'));
+    el.appendChild(group);
+    var note = 'Stays with paid pool heating. Heater hours count from 2 days before check-in until 10 AM on check-out day; the fee is $' + FEE_PER_NIGHT + ' per night.';
+    if (data.hidden) note += ' ' + data.hidden + ' earlier stay' + (data.hidden === 1 ? '' : 's') + ' from before logging started not shown.';
+    el.appendChild(h('p', 'footnote', note));
   }
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
@@ -1191,10 +1384,10 @@
     if (!state.built) {
       try {
         var saved = localStorage.getItem('ownerCharts.range');
-        if (RANGES[saved]) state.range = saved;
+        if (RANGES[saved] && RANGE_KEYS.indexOf(saved) >= 0) state.range = saved;
       } catch (e) { /* private mode */ }
-      build(container);
-      // Re-draw at the new width (rotation, window resize) so text stays at its real size.
+      build(container, document.getElementById('owner-rates') || container, document.getElementById('owner-heat-stays') || container);
+      // Re-draw at the new width (rotation, window resize, tab shown again) so text stays at its real size.
       var resizeT = null;
       var onResize = function () {
         clearTimeout(resizeT);
@@ -1211,6 +1404,19 @@
       // Tap outside the chart closes a pinned (touch) tooltip.
       document.addEventListener('pointerdown', function (e) {
         if (state.tipPinned && state.el.chart && !state.el.chart.contains(e.target)) { state.tipPinned = false; hideTip(); }
+      });
+      // Settings saved elsewhere (Settings tab) change the hero's target / ETA.
+      root.addEventListener('owner-settings-changed', function (e) {
+        var d = (e && e.detail) || {};
+        state.heroSettings = state.heroSettings || {};
+        state.settings = state.settings || {};
+        ['pool_target_temp', 'heat_rate_f_per_hr', 'cool_rate_f_per_hr'].forEach(function (k) {
+          if (d[k] !== undefined) {
+            if (k !== 'cool_rate_f_per_hr') state.heroSettings[k] = d[k];
+            if (k !== 'pool_target_temp') state.settings[k] = d[k];
+          }
+        });
+        renderStatus();
       });
     }
     loadStatus();
