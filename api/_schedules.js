@@ -6,9 +6,11 @@
 // once, and it can be retried and checked.
 //
 // Commands (from the vendor apps; documented by iaqualink-py, not by Jandy):
-//   get_schedule_list      pageNum=1 → { scheduleList: [{ id, deviceId, startHrs, startMins,
+// Pages are numbered from 0 (as the vendor's iOS app does; pageNum=1 of a 2-item
+// list comes back empty with totalCount 2).
+//   get_schedule_list      pageNum=0 → { scheduleList: [{ id, deviceId, startHrs, startMins,
 //                                         stopHrs, stopMins, scheduleDays, vspId }], … }
-//   get_master_device_list listType=1, pageNum=1 → { deviceList: [{ id, name, isVSP }] }
+//   get_master_device_list listType=1, pageNum=0 → { deviceList: [{ id, name, isVSP }] }
 //   do_schedule_operation  operation=Edit, scheduleId, deviceId, startHrs, startMins,
 //                          stopHrs, stopMins, scheduleDays → same shape as the list
 // Which session endpoint serves them is not documented: the first one that answers
@@ -66,9 +68,18 @@ export async function readSchedules(callVia, endpointIds, preferred = null) {
   const attempts = [];
   for (const id of order) {
     try {
-      const body = await callVia(id, 'get_schedule_list', { pageNum: 1 });
+      const body = await callVia(id, 'get_schedule_list', { pageNum: 0 });
       const list = normalizeScheduleList(body);
-      if (list) { attempts.push({ endpoint: id, ok: true }); return { endpoint: id, list, attempts }; }
+      if (list) {
+        // Further pages, if any (count per page is whatever the cloud returns).
+        for (let page = 1; page < 10 && list.schedules.length < (Number(list.totalCount) || 0); page++) {
+          const more = normalizeScheduleList(await callVia(id, 'get_schedule_list', { pageNum: page }));
+          if (!more || !more.schedules.length) break;
+          list.schedules.push(...more.schedules);
+        }
+        attempts.push({ endpoint: id, ok: true });
+        return { endpoint: id, list, attempts };
+      }
       attempts.push({ endpoint: id, ok: false, detail: scrub(JSON.stringify(body)) });
     } catch (e) {
       attempts.push({ endpoint: id, ok: false, detail: scrub(e && e.message || e) });
@@ -110,7 +121,7 @@ export async function runOne(req, { callVia, endpointIds, preferred, sleep = (ms
   if (req.op === 'list') {
     const result = { endpoint: ep, schedules: read.list.schedules, list: read.list, attempts: read.attempts };
     try {
-      const dev = await callVia(ep, 'get_master_device_list', { listType: 1, pageNum: 1 });
+      const dev = await callVia(ep, 'get_master_device_list', { listType: 1, pageNum: 0 });
       result.devices = Array.isArray(dev && dev.deviceList) ? dev.deviceList : scrub(JSON.stringify(dev));
     } catch (e) { result.devices_error = scrub(e.message); }
     try {
