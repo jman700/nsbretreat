@@ -540,3 +540,18 @@ test('runAutomation: give-up alert goes through notifier with email + automation
   assert.equal(notifier.alerts[0].email, true);
   assert.equal(notifier.alerts[0].tag, 'automation');
 });
+
+test('pool pump ON keeps retrying every 3 min after 3 failures, with one alert', async () => {
+  const h = harness(LIVE, { iaqua: fakeIaqua({ fail: true }) });
+  const want = { pool_heater: null, pool_set_point: null, pool_pump: 'on' };
+  const st = baseStatus({ pool_pump: 'off' });
+  for (let i = 0; i <= 30; i++) await h.tick(want, st, T0 + i * M);
+  // attempts at 0, 2, 4 (2-min gap), then every 3 min: 7, 10, …, 28 → 3 + 8
+  assert.equal(h.iaqua.sent.length, 11);
+  assert.equal(h.alerts.length, 1);
+  assert.match(h.alerts[0].title, /pool pump not responding yet/);
+  assert.equal(h.logs.filter((l) => /gave up/.test(l.detail)).length, 0);
+  // Once it takes, it's achieved and quiet.
+  await h.tick(want, baseStatus({ pool_pump: 'on' }), T0 + 31 * M);
+  assert.equal(h.state.exec.pool_pump.achieved, true);
+});

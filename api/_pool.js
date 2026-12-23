@@ -256,10 +256,37 @@ const LIGHT_COLOR_MAP = {
   12: 'america', 13: 'fat_tuesday', 14: 'disco_tech',
 };
 
-export async function fetchStatus(iaqua) {
-  const data = await iaqua.command('get_home');
-  const homeScreen = data.home_screen || data.data || [];
-  if (!Array.isArray(homeScreen)) return { online: false, _raw: data };
+// The controller's link to Jandy's cloud sometimes drops for a few seconds; the
+// cloud then answers get_home with status "Offline" and no equipment fields. Such
+// a read must never be taken as "everything is off" (it used to be: a false
+// "heater changed by hand" and a reset spa safety timer). Re-read a couple of
+// times, then report the controller offline (= unknown) rather than guess.
+export const OFFLINE_REREADS = 2;
+export const OFFLINE_REREAD_MS = 1500;
+
+export function isControllerOffline(homeScreen) {
+  for (const item of homeScreen) {
+    if (item && typeof item === 'object' && 'status' in item) {
+      return String(item.status).trim().toLowerCase() !== 'online';
+    }
+  }
+  return false;
+}
+
+export async function fetchStatus(iaqua, { rereads = OFFLINE_REREADS, waitMs = OFFLINE_REREAD_MS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  let data, homeScreen;
+  for (let i = 0; ; i++) {
+    data = await iaqua.command('get_home');
+    homeScreen = data.home_screen || data.data || [];
+    if (!Array.isArray(homeScreen)) return { online: false, _raw: data };
+    if (!isControllerOffline(homeScreen)) break;
+    if (i >= rereads) {
+      const raw = {};
+      for (const item of homeScreen) { const k = item && Object.keys(item)[0]; if (k) raw[k] = item[k]; }
+      return { online: false, error: 'controller reported Offline', _raw: raw };
+    }
+    await sleep(waitMs);
+  }
 
   const status = parseHomeScreen(homeScreen);
   try {
@@ -283,6 +310,9 @@ export async function fetchStatus(iaqua) {
 export async function runHealthCheck({ store, iaqua, now, sendAlert, source = 'cron', fetchStatusFn = fetchStatus }) {
   const prior = await store.getState();
   const status = await fetchStatusFn(iaqua);
+  // Controller offline → its state is unknown: decide nothing (a missing spa_heater
+  // would otherwise read as "off" and reset the spa safety timer).
+  if (status && status.online === false) return { action: 'offline', anomaly: false, status, prior };
   const result = await reconcile({ status, now, store, iaqua, source, row: prior });
 
   // Alert once per episode on any heater problem — the won't-shut-off anomaly or
