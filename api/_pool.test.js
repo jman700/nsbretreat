@@ -378,3 +378,27 @@ test('runHealthCheck emails the safety recipient on runtime_cap_shutoff', async 
   assert.equal(sent.length, 1);
   assert.equal(store._state().alerted, true);
 });
+
+test('fetchStatus: an "Offline" home screen is re-read, then reported offline (never "all off")', async () => {
+  const { fetchStatus: fs } = await import('./_pool.js');
+  const offline = { home_screen: [{ status: 'Offline' }, { response: '' }] };
+  const online = { home_screen: [{ status: 'Online' }, { pool_temp: '84' }, { pool_pump: '1' }, { pool_heater: '1' }] };
+  let n = 0;
+  const flaky = { command: async () => (++n < 2 ? offline : online) };
+  const s1 = await fs(flaky, { sleep: async () => {} });
+  assert.equal(s1.online, true);
+  assert.equal(s1.pool_pump, 'on');
+  const down = { command: async () => offline };
+  const s2 = await fs(down, { sleep: async () => {} });
+  assert.equal(s2.online, false);
+  assert.equal(s2.pool_heater, undefined);
+});
+
+test('runHealthCheck: offline status → no reconcile, no state writes', async () => {
+  const { runHealthCheck: rh } = await import('./_pool.js');
+  const writes = [];
+  const store = { getState: async () => ({ state: 'idle', heater_on_since: 123 }), saveState: async (p) => writes.push(p), log: async () => {} };
+  const out = await rh({ store, iaqua: {}, now: 1, sendAlert: async () => {}, fetchStatusFn: async () => ({ online: false, _raw: {} }) });
+  assert.equal(out.action, 'offline');
+  assert.equal(writes.length, 0);
+});

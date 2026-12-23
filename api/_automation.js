@@ -14,6 +14,9 @@
 //        shares heater and valves).
 //      • only send when actual ≠ desired; ≤ 3 attempts per desired value, ≥ 2 min apart;
 //        then alert the owner once and stop until the desired state changes.
+//        Exception: pool pump ON (the pre-heat start). The cloud link can drop for
+//        hours; giving up after 3 tries meant a cold pool. It alerts once after 3
+//        failed tries and keeps retrying every 3 min for as long as it is wanted.
 //      • a hand change after the automation achieved a state → log 'manual_override'
 //        and don't fight it until the desired state changes.
 //      • the pump is never forced OFF; the heater is turned off at the end of a period
@@ -34,6 +37,8 @@ const MIN = 60 * 1000;
 export const SYNC_INTERVAL_MS = 30 * MIN;
 export const MAX_ATTEMPTS = 3;
 export const RETRY_GAP_MS = 2 * MIN;
+export const PUMP_RETRY_GAP_MS = 3 * MIN;
+const keepsRetrying = (key, d) => key === 'pool_pump' && d === 'on';
 const KEYS = ['pool_set_point', 'pool_pump', 'pool_heater'];
 const POOL_TARGET_MIN = 60;
 const POOL_TARGET_MAX = 95;
@@ -203,7 +208,15 @@ export async function runExecutor({ desired, status, state, settings, now, spaBu
     if (e.overridden || e.gaveUp) continue;
     if (key === 'pool_set_point' && state.setTempsBlocked) continue;
 
-    if (e.attempts >= MAX_ATTEMPTS) {
+    if (e.attempts >= MAX_ATTEMPTS && keepsRetrying(key, d)) {
+      if (now - (e.lastAttemptAt || 0) < PUMP_RETRY_GAP_MS) continue;
+      if (!e.slowAlerted) {
+        e.slowAlerted = true;
+        logs.push({ action: actionName(key, d), success: false, detail: `still ${actual} after ${e.attempts} attempts (wanted ${d}); retrying every ${PUMP_RETRY_GAP_MS / MIN} min` });
+        alerts.push({ title: `Pool automation: ${LABEL[key].toLowerCase()} not responding yet`, body: `Tried ${e.attempts} times to turn the ${LABEL[key].toLowerCase()} ${d}, but the controller still reports ${actual} (the pool system's internet link may be dropping). The automation keeps retrying every ${PUMP_RETRY_GAP_MS / MIN} minutes.` });
+      }
+      // fall through: send another attempt
+    } else if (e.attempts >= MAX_ATTEMPTS) {
       if (now - (e.lastAttemptAt || 0) >= RETRY_GAP_MS) {
         e.gaveUp = true;
         logs.push({ action: actionName(key, d), success: false, detail: `gave up: still ${actual} after ${e.attempts} attempts (wanted ${d})` });
@@ -253,9 +266,9 @@ export async function runExecutor({ desired, status, state, settings, now, spaBu
     try {
       await iaqua.command(s.cmd, s.params);
       sent.push(s);
-      logs.push({ action: actionName(s.key, s.desired), success: true, detail: `sent ${describe(s)} (${LABEL[s.key]} ${s.actual} → ${s.desired}, attempt ${s.attempt}/${MAX_ATTEMPTS})` });
+      logs.push({ action: actionName(s.key, s.desired), success: true, detail: `sent ${describe(s)} (${LABEL[s.key]} ${s.actual} → ${s.desired}, attempt ${s.attempt}${keepsRetrying(s.key, s.desired) ? '' : '/' + MAX_ATTEMPTS})` });
     } catch (err) {
-      logs.push({ action: actionName(s.key, s.desired), success: false, detail: `${describe(s)} failed (attempt ${s.attempt}/${MAX_ATTEMPTS}): ${String(err && err.message || err).slice(0, 300)}` });
+      logs.push({ action: actionName(s.key, s.desired), success: false, detail: `${describe(s)} failed (attempt ${s.attempt}${keepsRetrying(s.key, s.desired) ? '' : '/' + MAX_ATTEMPTS}): ${String(err && err.message || err).slice(0, 300)}` });
     }
   }
 

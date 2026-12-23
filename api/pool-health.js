@@ -3,7 +3,7 @@
 // Also records pool/spa heater usage and a per-minute telemetry snapshot from the
 // same status read (observation-only).
 
-import { authenticate, deviceRequest } from './_iaqualink.js';
+import { authenticate, deviceRequest, deviceRequestVia, SESSION_ENDPOINTS } from './_iaqualink.js';
 import { getSupabase } from './_supabase.js';
 import { makePoolStore, makeHeaterStore, makeReadingsStore } from './_store.js';
 import { runHealthCheck } from './_pool.js';
@@ -14,6 +14,7 @@ import { makeNotifier } from './_notify.js';
 import { runAutomation } from './_automation.js';
 import { runAlerts } from './_alerts.js';
 import { runMaintenance } from './_maintenance.js';
+import { runScheduleRequests } from './_schedules.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST' && req.method !== 'GET') {
@@ -77,6 +78,14 @@ export default async function handler(req, res) {
       await runAlerts({ sb, status: out.status, reading, now, notifier });
     } catch (alertErr) {
       console.error('[pool-health] alerts error:', alertErr.message);
+    }
+    // Queued equipment-schedule reads / edits (public.pool_schedule_requests).
+    try {
+      const byId = Object.fromEntries(SESSION_ENDPOINTS.map((e) => [e.id, e]));
+      const callVia = (id, cmd, params = {}) => deviceRequestVia(auth, byId[id], cmd, params);
+      await runScheduleRequests({ sb, callVia, endpointIds: SESSION_ENDPOINTS.map((e) => e.id), now });
+    } catch (schedErr) {
+      console.error('[pool-health] schedule requests error:', schedErr.message);
     }
     try {
       await runMaintenance({ sb, now });
