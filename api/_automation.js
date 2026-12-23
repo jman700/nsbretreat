@@ -14,9 +14,11 @@
 //        shares heater and valves).
 //      • only send when actual ≠ desired; ≤ 3 attempts per desired value, ≥ 2 min apart;
 //        then alert the owner once and stop until the desired state changes.
-//        Exception: pool pump ON (the pre-heat start). The cloud link can drop for
-//        hours; giving up after 3 tries meant a cold pool. It alerts once after 3
-//        failed tries and keeps retrying every 3 min for as long as it is wanted.
+//        Exception: pool pump ON and the pool heater (on for a stay, off at checkout).
+//        The cloud link can drop for hours and often answers 502 to a command that
+//        then works, so every tick re-reads the real state first; after 3 tries
+//        that still don't show the change it alerts once (push + email) and keeps
+//        retrying every 3 min for as long as it is wanted, then says when it took.
 //      • a hand change after the automation achieved a state → log 'manual_override'
 //        and don't fight it until the desired state changes.
 //      • the pump is never forced OFF; the heater is turned off at the end of a period
@@ -32,13 +34,14 @@
 
 import { syncStays } from './_stays_sync.js';
 import { planAt, normalizeSettings, estimateTemp, localDate, addDays, zonedToUtc } from './_heat_plan.js';
+import { runPumpSchedule } from './_equip_schedule.js';
 
 const MIN = 60 * 1000;
 export const SYNC_INTERVAL_MS = 30 * MIN;
 export const MAX_ATTEMPTS = 3;
 export const RETRY_GAP_MS = 2 * MIN;
 export const PUMP_RETRY_GAP_MS = 3 * MIN;
-const keepsRetrying = (key, d) => key === 'pool_pump' && d === 'on';
+const keepsRetrying = (key, d) => (key === 'pool_pump' && d === 'on') || key === 'pool_heater';
 const KEYS = ['pool_set_point', 'pool_pump', 'pool_heater'];
 const POOL_TARGET_MIN = 60;
 const POOL_TARGET_MAX = 95;
@@ -185,6 +188,10 @@ export async function runExecutor({ desired, status, state, settings, now, spaBu
     if (actual === d) {
       if (!e.achieved) {
         e.achieved = true;
+        if (e.slowAlerted) {
+          logs.push({ action: actionName(key, d), success: true, detail: `${LABEL[key]} is now ${d} (after ${e.attempts} attempts)` });
+          alerts.push({ title: `Pool automation: ${LABEL[key].toLowerCase()} responded`, body: `The ${LABEL[key].toLowerCase()} is now ${d}.` });
+        }
         if (e.sentSpa !== undefined) e.verified = true;
         if (key === 'pool_heater' && d === 'on' && e.attempts > 0) state.heaterOwned = true;
       }
@@ -308,7 +315,7 @@ async function spaTimerState(sb, now) {
   return state;
 }
 
-export async function runAutomation({ sb, iaqua, status, now = Date.now(), notifier, env = process.env, fetchFn = globalThis.fetch }) {
+export async function runAutomation({ sb, iaqua, status, now = Date.now(), notifier, env = process.env, fetchFn = globalThis.fetch, callVia = null, endpointIds = [] }) {
   const { data: row, error: rowErr } = await sb.from('owner_settings').select('*').eq('id', 1).maybeSingle();
   if (rowErr || !row) {
     console.error('[automation] owner_settings unavailable:', rowErr ? rowErr.message : 'no row');
@@ -390,6 +397,14 @@ export async function runAutomation({ sb, iaqua, status, now = Date.now(), notif
   let result;
   try {
     result = await runExecutor({ desired, status, state, settings, now, spaBusy, iaqua, log: writeLog, alert, saveState, stayId: plan.stayId });
+    // 6. The equipment's own Filter Pump schedule (isolated: never blocks the above).
+    if (callVia && endpointIds.length) {
+      try {
+        result.pumpSchedule = await runPumpSchedule({ stays: stays || [], settings, state, now, callVia, endpointIds, log: writeLog, alert });
+      } catch (e) {
+        console.error('[automation] pump schedule error:', e.message);
+      }
+    }
   } finally {
     await saveState(state);
   }

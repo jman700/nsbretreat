@@ -125,6 +125,12 @@ export function normalizeSettings(row = {}) {
     preheat_buffer_minutes: num(row.preheat_buffer_minutes, 120),
     max_preheat_hours: num(row.max_preheat_hours, 36),
     timezone: row.timezone || 'America/New_York',
+    // The pool system's own Filter Pump schedule (equipment clock), see _equip_schedule.js.
+    pump_schedule_enabled: row.pump_schedule_enabled !== false,
+    heated_pump_start: hhmm(row.heated_pump_start, '04:00'),
+    normal_pump_start: hhmm(row.normal_pump_start, '08:00'),
+    normal_pump_stop: hhmm(row.normal_pump_stop, '20:00'),
+    pump_schedule_device_id: num(row.pump_schedule_device_id, 1),
   };
 }
 

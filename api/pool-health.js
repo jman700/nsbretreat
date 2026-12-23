@@ -65,11 +65,15 @@ export default async function handler(req, res) {
       }
     }
 
+    const byId = Object.fromEntries(SESSION_ENDPOINTS.map((e) => [e.id, e]));
+    const callVia = (id, cmd, params = {}) => deviceRequestVia(auth, byId[id], cmd, params);
+    const endpointIds = SESSION_ENDPOINTS.map((e) => e.id);
+
     // Owner automation, alerts and housekeeping. Each is isolated: a failure in
     // one never affects pool control, the others, or the response.
     if (out.status && out.status.online !== false) {
       try {
-        await runAutomation({ sb, iaqua, status: out.status, now, notifier });
+        await runAutomation({ sb, iaqua, status: out.status, now, notifier, callVia, endpointIds });
       } catch (autoErr) {
         console.error('[pool-health] automation error:', autoErr.message);
       }
@@ -81,9 +85,7 @@ export default async function handler(req, res) {
     }
     // Queued equipment-schedule reads / edits (public.pool_schedule_requests).
     try {
-      const byId = Object.fromEntries(SESSION_ENDPOINTS.map((e) => [e.id, e]));
-      const callVia = (id, cmd, params = {}) => deviceRequestVia(auth, byId[id], cmd, params);
-      await runScheduleRequests({ sb, callVia, endpointIds: SESSION_ENDPOINTS.map((e) => e.id), now });
+      await runScheduleRequests({ sb, callVia, endpointIds, now });
     } catch (schedErr) {
       console.error('[pool-health] schedule requests error:', schedErr.message);
     }

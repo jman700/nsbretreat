@@ -113,10 +113,10 @@ test('live: correct commands; set_temps uses temp1 = spa set point, temp2 = pool
   ]);
 });
 
-test('retries: ≤ 3 attempts ≥ 2 min apart, then one alert + log and silence', async () => {
+test('retries: ≤ 3 attempts ≥ 2 min apart, then one alert + log and silence (set point)', async () => {
   const h = harness();
-  const want = { pool_heater: 'on', pool_set_point: null, pool_pump: null };
-  const st = baseStatus(); // heater stays off no matter what
+  const want = { pool_heater: null, pool_set_point: 90, pool_pump: null };
+  const st = baseStatus(); // set point stays 80 no matter what
   await h.tick(want, st, T0);                 // attempt 1
   await h.tick(want, st, T0 + 1 * M);         // too soon
   await h.tick(want, st, T0 + 2 * M);         // attempt 2
@@ -129,14 +129,39 @@ test('retries: ≤ 3 attempts ≥ 2 min apart, then one alert + log and silence'
   for (let i = 7; i < 30; i++) await h.tick(want, st, T0 + i * M);
   assert.equal(h.iaqua.sent.length, 3);
   assert.equal(h.alerts.length, 1);
-  assert.match(h.alerts[0].title, /pool heater not responding/);
+  assert.match(h.alerts[0].title, /pool set point not responding/);
   const gaveUp = h.logs.filter((l) => /gave up/.test(l.detail));
   assert.equal(gaveUp.length, 1);
   assert.equal(gaveUp[0].success, false);
   // A new desired state re-arms.
-  h.state.heaterOwned = true;
-  await h.tick({ pool_heater: 'off', pool_set_point: null, pool_pump: null }, baseStatus({ pool_heater: 'on' }), T0 + 31 * M);
+  await h.tick({ pool_heater: null, pool_set_point: 85, pool_pump: null }, st, T0 + 31 * M);
   assert.equal(h.iaqua.sent.length, 4);
+});
+
+test('heater: a 502 that actually worked is confirmed by the next read, not re-sent', async () => {
+  const h = harness(LIVE, { iaqua: fakeIaqua({ fail: true }) });
+  const want = { pool_heater: 'off', pool_set_point: null, pool_pump: null };
+  h.state.heaterOwned = true;
+  await h.tick(want, baseStatus({ pool_heater: 'on' }), T0);       // send → "502"
+  await h.tick(want, baseStatus({ pool_heater: 'off' }), T0 + M);  // it did turn off
+  for (let i = 2; i < 20; i++) await h.tick(want, baseStatus({ pool_heater: 'off' }), T0 + i * M);
+  assert.equal(h.iaqua.sent.length, 1);
+  assert.equal(h.alerts.length, 0);
+  assert.equal(h.state.exec.pool_heater.achieved, true);
+});
+
+test('heater off at checkout keeps retrying after 3 tries, alerts once, then says when it took', async () => {
+  const h = harness(LIVE, { iaqua: fakeIaqua({ fail: true }) });
+  const want = { pool_heater: 'off', pool_set_point: null, pool_pump: null };
+  h.state.heaterOwned = true;
+  const on = baseStatus({ pool_heater: 'on' });
+  for (let i = 0; i <= 20; i++) await h.tick(want, on, T0 + i * M);
+  assert.ok(h.iaqua.sent.length > 3);
+  assert.equal(h.alerts.length, 1);
+  assert.match(h.alerts[0].title, /pool heater not responding yet/);
+  await h.tick(want, baseStatus({ pool_heater: 'off' }), T0 + 21 * M);
+  assert.equal(h.alerts.length, 2);
+  assert.match(h.alerts[1].title, /pool heater responded/);
 });
 
 test('a failed command counts as an attempt and is logged as failure', async () => {
@@ -527,7 +552,7 @@ test('runAutomation: iCal sync runs at most every 30 minutes', async () => {
   assert.equal(fetchFn.calls.length, 2);
 });
 
-test('runAutomation: give-up alert goes through notifier with email + automation tag', async () => {
+test('runAutomation: not-responding alert goes through notifier with email + automation tag', async () => {
   const sb = world({ settings: { automation_enabled: true, dry_run: false }, stays: heated });
   const iaqua = fakeIaqua();
   const notifier = fakeNotifier();
@@ -535,7 +560,7 @@ test('runAutomation: give-up alert goes through notifier with email + automation
   for (let i = 0; i <= 8; i++) {
     await runAutomation({ sb, iaqua, status: st, now: ny('2027-01-08', '12:00') + i * M, notifier, env: NO_FEEDS, fetchFn: fakeFetch({}) });
   }
-  assert.equal(iaqua.sent.length, 3);
+  assert.equal(iaqua.sent.length, 4); // 0, 2, 4 min, then it keeps going every 3 min (7)
   assert.equal(notifier.alerts.length, 1);
   assert.equal(notifier.alerts[0].email, true);
   assert.equal(notifier.alerts[0].tag, 'automation');
