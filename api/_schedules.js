@@ -55,20 +55,38 @@ export function normalizeScheduleList(body) {
   };
 }
 
+/** The cloud answers for the device, but the device itself is unreachable right now. */
+export const isOfflineBody = (b) => !!b && typeof b === 'object' &&
+  (String(b.device_status || '').toLowerCase() === 'offline' || String(b.response || '').toLowerCase() === 'offline');
+
+export const OFFLINE_REREADS = 4;
+export const OFFLINE_WAIT_MS = 2500;
+export const MAX_TRIES = 20; // ≈ 20 min of cron ticks while the controller keeps dropping
+
 const scrub = (s) => String(s).replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '<token>').slice(0, 300);
 
 /**
  * Try each endpoint once, in order (the last one that worked first), until one
  * answers get_schedule_list with a list. callVia(endpointId, command, params).
  */
-export async function readSchedules(callVia, endpointIds, preferred = null) {
+export async function readSchedules(callVia, endpointIds, preferred = null, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), waitMs = OFFLINE_WAIT_MS } = {}) {
   const order = preferred && endpointIds.includes(preferred)
     ? [preferred, ...endpointIds.filter((e) => e !== preferred)]
     : endpointIds;
   const attempts = [];
   for (const id of order) {
     try {
-      const body = await callVia(id, 'get_schedule_list', { pageNum: 0 });
+      let body = await callVia(id, 'get_schedule_list', { pageNum: 0 });
+      // "Offline" = this endpoint works but the controller's link dropped for a
+      // moment. Re-read here; other endpoints would only say the same.
+      for (let i = 0; isOfflineBody(body) && i < OFFLINE_REREADS; i++) {
+        await sleep(waitMs);
+        body = await callVia(id, 'get_schedule_list', { pageNum: 0 });
+      }
+      if (isOfflineBody(body)) {
+        attempts.push({ endpoint: id, ok: false, offline: true, detail: scrub(JSON.stringify(body)) });
+        return { endpoint: id, list: null, offline: true, attempts };
+      }
       const list = normalizeScheduleList(body);
       if (list) {
         // Further pages, if any (count per page is whatever the cloud returns).
@@ -113,8 +131,11 @@ export function buildEdit(current, params) {
 const matches = (s, want) => !!s && s.start === want.start && s.stop === want.stop && s.days === want.days;
 
 /** Run one request. Returns { status: 'done' | 'error', result, error }. */
-export async function runOne(req, { callVia, endpointIds, preferred, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), verifyWaitMs = 3000 }) {
-  const read = await readSchedules(callVia, endpointIds, preferred);
+// status 'retry' = nothing went wrong that a later try can't fix (controller offline);
+// the queue puts the request back for the next cron tick.
+export async function runOne(req, { callVia, endpointIds, preferred, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), verifyWaitMs = 3000, waitMs = OFFLINE_WAIT_MS }) {
+  const read = await readSchedules(callVia, endpointIds, preferred, { sleep, waitMs });
+  if (read.offline) return { status: 'retry', error: 'controller offline (nothing sent)', result: { attempts: read.attempts } };
   if (!read.list) return { status: 'error', error: 'no endpoint answered get_schedule_list', result: { attempts: read.attempts } };
   const ep = read.endpoint;
 
@@ -147,10 +168,14 @@ export async function runOne(req, { callVia, endpointIds, preferred, sleep = (ms
     } catch (e) {
       return { status: 'error', error: `do_schedule_operation failed: ${scrub(e.message)}`, result };
     }
+    if (isOfflineBody(resp)) return { status: 'retry', error: 'controller offline when sending (not applied)', result };
     const respList = normalizeScheduleList(resp);
     result.response = respList ? { isError: respList.isError, response: respList.response } : scrub(JSON.stringify(resp));
     await sleep(verifyWaitMs);
-    const again = await readSchedules(callVia, endpointIds, ep);
+    const again = await readSchedules(callVia, endpointIds, ep, { sleep, waitMs });
+    // Sent, but can't check yet: retry — the edit is idempotent and a re-run that
+    // finds it in place just confirms it.
+    if (again.offline) return { status: 'retry', error: 'sent; controller offline when checking', result };
     const after = again.list ? again.list.schedules : (respList ? respList.schedules : null);
     result.after = after;
     result.verified = !!after && matches(after.find((s) => String(s.id) === String(p.scheduleId)), edit.want);
@@ -173,7 +198,7 @@ export async function runScheduleRequests({ sb, callVia, endpointIds, now = Date
     .lte('started_at', new Date(now - STALE_MS).toISOString());
 
   const { data: req, error } = await sb.from('pool_schedule_requests')
-    .select('id, op, params, status')
+    .select('id, op, params, status, tries')
     .eq('status', 'pending')
     .order('id', { ascending: true })
     .limit(1)
@@ -196,8 +221,16 @@ export async function runScheduleRequests({ sb, callVia, endpointIds, now = Date
   } catch (e) {
     out = { status: 'error', error: scrub(e && e.message || e), result: null };
   }
+  const tries = (Number(req.tries) || 0) + 1;
+  if (out.status === 'retry' && tries < MAX_TRIES) {
+    await sb.from('pool_schedule_requests')
+      .update({ status: 'pending', tries, result: out.result, error: out.error || null })
+      .eq('id', req.id);
+    return { ran: true, id: req.id, status: 'retry' };
+  }
+  if (out.status === 'retry') out = { ...out, status: 'error', error: `${out.error}; gave up after ${tries} tries` };
   await sb.from('pool_schedule_requests')
-    .update({ status: out.status, result: out.result, error: out.error || null, done_at: new Date().toISOString() })
+    .update({ status: out.status, tries, result: out.result, error: out.error || null, done_at: new Date().toISOString() })
     .eq('id', req.id);
   await sb.from('automation_log').insert({
     action: `schedule_${req.op}`, dry_run: false, success: out.status === 'done',

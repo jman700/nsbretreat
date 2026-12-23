@@ -13,11 +13,13 @@ const LIST = (pumpStart = [8, 0]) => ({
 });
 
 // A fake equipment that serves schedules on one endpoint only and applies edits.
-function fakeEquipment({ servedBy = 'p-api-v2', applyEdits = true, failEdit = false } = {}) {
+function fakeEquipment({ servedBy = 'p-api-v2', applyEdits = true, failEdit = false, offlineFor = 0 } = {}) {
   let start = [8, 0];
   const calls = [];
+  let offline = offlineFor;
   const callVia = async (ep, cmd, params) => {
     calls.push({ ep, cmd, params });
+    if (offline > 0 && cmd !== 'get_home') { offline--; return { serial: 'X', device_status: 'Offline', is_error: true, response: 'Offline' }; }
     if (cmd === 'get_home') return { attached_system_fw_version: '3.0', home_screen: [] };
     if (ep !== servedBy) {
       if (cmd === 'get_schedule_list') return { message: 'unknown command' };
@@ -39,7 +41,7 @@ function fakeEquipment({ servedBy = 'p-api-v2', applyEdits = true, failEdit = fa
   };
   return { callVia, calls };
 }
-const fast = { sleep: async () => {}, verifyWaitMs: 0 };
+const fast = { sleep: async () => {}, verifyWaitMs: 0, waitMs: 0 };
 
 test('normalizeScheduleList / parseHHMM', () => {
   assert.equal(normalizeScheduleList({ foo: 1 }), null);
@@ -127,4 +129,29 @@ test('runScheduleRequests: runs the oldest pending request once, records result 
   assert.equal(rows[1].result.after[0].start, '04:00');
   assert.equal(sb.tables.automation_log.length, 2);
   assert.match(sb.tables.automation_log[1].detail, /04:00–20:00 All Days: confirmed/);
+});
+
+test('offline: brief dropout is re-read on the same endpoint; a long one → retry, nothing sent', async () => {
+  let eq = fakeEquipment({ servedBy: 'r-api-v2', offlineFor: 2 });
+  let out = await runOne({ op: 'edit', params: { scheduleId: 11, start: '04:00' } }, { callVia: eq.callVia, endpointIds: EPS, ...fast });
+  assert.equal(out.status, 'done');
+  assert.ok(eq.calls.every((c) => c.ep === 'r-api-v2'));
+  eq = fakeEquipment({ servedBy: 'r-api-v2', offlineFor: 100 });
+  out = await runOne({ op: 'edit', params: { scheduleId: 11, start: '04:00' } }, { callVia: eq.callVia, endpointIds: EPS, ...fast });
+  assert.equal(out.status, 'retry');
+  assert.ok(!eq.calls.some((c) => c.cmd === 'do_schedule_operation'));
+  assert.ok(eq.calls.every((c) => c.ep === 'r-api-v2'));
+});
+
+test('queue: retry puts the request back as pending with tries+1, then gives up at MAX_TRIES', async () => {
+  const sb = makeFakeSb({ pool_schedule_requests: [{ id: 1, op: 'list', params: {}, status: 'pending', tries: 0 }], automation_log: [] });
+  const runOneFn = async () => ({ status: 'retry', error: 'controller offline (nothing sent)', result: null });
+  const r = await runScheduleRequests({ sb, callVia: null, endpointIds: EPS, runOneFn });
+  assert.equal(r.status, 'retry');
+  assert.deepEqual([sb.tables.pool_schedule_requests[0].status, sb.tables.pool_schedule_requests[0].tries], ['pending', 1]);
+  for (let i = 0; i < 30; i++) await runScheduleRequests({ sb, callVia: null, endpointIds: EPS, runOneFn });
+  const row = sb.tables.pool_schedule_requests[0];
+  assert.equal(row.status, 'error');
+  assert.equal(row.tries, 20);
+  assert.match(row.error, /gave up after 20 tries/);
 });
