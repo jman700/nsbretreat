@@ -23,7 +23,12 @@ function fakeEquipment({ servedBy = 'p-api-v2', applyEdits = true, failEdit = fa
       if (cmd === 'get_schedule_list') return { message: 'unknown command' };
       throw new Error('wrong endpoint');
     }
-    if (cmd === 'get_schedule_list') return LIST(start);
+    if (cmd === 'get_schedule_list') {
+      // Zero-based pages, one schedule per page (exercises paging).
+      const all = LIST(start);
+      const i = Number(params.pageNum);
+      return { ...all, count: all.scheduleList[i] ? 1 : 0, scheduleList: all.scheduleList[i] ? [all.scheduleList[i]] : [] };
+    }
     if (cmd === 'get_master_device_list') return { deviceList: [{ id: 1, name: 'Filter Pump' }, { id: 2, name: 'Pool Light' }] };
     if (cmd === 'do_schedule_operation') {
       if (failEdit) throw new Error('iAqualink command "do_schedule_operation" failed: 502');
