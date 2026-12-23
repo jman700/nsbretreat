@@ -408,6 +408,16 @@
           '<span class="row-value" id="os-rates-val">' + esc(rateVal(s)) + '</span>' + chevron() + '</a>' +
       '</div>' +
       '<p class="footnote" id="os-mode-text">' + esc(md.text) + '</p>' +
+      '<p class="footnote os-save-status" role="status">' + DEFAULT_NOTE + '</p></section>' +
+      '<section class="section"><h2 class="section-h">Pump schedule on the pool system</h2>' +
+      '<div class="group">' +
+        '<div class="field-row"><span class="lbl" id="os-psched-l">Manage it for heated stays</span>' + sw('id="os-psched" aria-labelledby="os-psched-l"', s.pump_schedule_enabled !== false) + '</div>' +
+        fieldRow('os-hstart', 'Pump start, heated stays', 'time', hhmm(s.heated_pump_start, '04:00')) +
+        fieldRow('os-nstart', 'Pump start, normal', 'time', hhmm(s.normal_pump_start, '08:00')) +
+        fieldRow('os-nstop', 'Pump stop', 'time', hhmm(s.normal_pump_stop, '20:00')) +
+        '<div class="row"><span class="row-title">On the equipment now</span><span class="row-value" id="os-psched-val">' + esc(pumpSchedStatus(s)) + '</span></div>' +
+      '</div>' +
+      '<p class="footnote">The pool system runs this schedule by itself, even without internet. From noon the day before a “Pool heat” stay until checkout, the Filter Pump starts early so the heater warms the pool overnight; after checkout it goes back to normal. Every change is re-checked; if one doesn’t take you get a push and an email. Times are the pool system’s clock, as the iAqualink app shows them.</p>' +
       '<p class="footnote os-save-status" role="status">' + DEFAULT_NOTE + '</p></section>';
 
     if (box.ratesSettings) {
@@ -418,6 +428,17 @@
         '<p class="footnote os-save-status" role="status">' + DEFAULT_NOTE + '</p></section>';
     }
     bindAuto();
+  }
+  function pumpSchedStatus(s) {
+    var p = (s.automation_state || {}).pumpSchedule;
+    if (!s.automation_enabled || s.pump_schedule_enabled === false) return 'Not managed';
+    if (!p) return 'Checking…';
+    var seen = p.lastSeen ? fmtClock(p.lastSeen.start) + ' – ' + fmtClock(p.lastSeen.stop) : '';
+    if (p.confirmed) return seen + ' ✓';
+    if (p.overridden) return seen + ' (set by hand)';
+    var want = fmtClock(p.start) + ' – ' + fmtClock(p.stop);
+    if (p.note) return 'Setting ' + want + ' — ' + p.note;
+    return 'Setting ' + want + (p.sends ? ' (sent ' + p.sends + '×, re-checking)' : '…');
   }
   function rateVal(s) {
     function f(v) { return v === null || v === undefined || v === '' ? '—' : String(Number(v)); }
@@ -434,6 +455,8 @@
     if (t) t.textContent = md.text;
     var rv = document.getElementById('os-rates-val');
     if (rv) rv.textContent = rateVal(s);
+    var pv = document.getElementById('os-psched-val');
+    if (pv) pv.textContent = pumpSchedStatus(s);
   }
 
   var statusTimer = null;
@@ -495,6 +518,9 @@
     var s = data.settings;
     var target = num('os-target'), heat = num('os-heat'), cool = num('os-cool'), buf = num('os-buffer');
     var arrive = val('os-arrive'), morning = val('os-morning'), checkout = val('os-checkout');
+    var hstart = val('os-hstart') || hhmm(s.heated_pump_start, '04:00');
+    var nstart = val('os-nstart') || hhmm(s.normal_pump_start, '08:00');
+    var nstop = val('os-nstop') || hhmm(s.normal_pump_stop, '20:00');
     if (!document.getElementById('os-heat')) { heat = Number(s.heat_rate_f_per_hr); cool = Number(s.cool_rate_f_per_hr); }
     var errs = [];
     if (!(target >= 60 && target <= 95) || Math.round(target) !== target) errs.push('Target must be a whole number 60–95 °F');
@@ -503,15 +529,18 @@
     if (!(buf >= 0 && buf <= 600)) errs.push('Safety buffer must be 0–600 min');
     if (!/^\d{2}:\d{2}$/.test(arrive) || !/^\d{2}:\d{2}$/.test(morning) || !/^\d{2}:\d{2}$/.test(checkout)) errs.push('All three times are required');
     else if (morning >= checkout) errs.push('“Warm each morning by” must be before checkout time');
+    if (!/^\d{2}:\d{2}$/.test(hstart) || !/^\d{2}:\d{2}$/.test(nstart) || !/^\d{2}:\d{2}$/.test(nstop)) errs.push('All pump schedule times are required');
+    else if (hstart >= nstop || nstart >= nstop) errs.push('Pump start times must be before the pump stop time');
     var next = {
       pool_target_temp: target, heat_rate_f_per_hr: heat, cool_rate_f_per_hr: cool,
       preheat_buffer_minutes: Math.round(buf),
-      checkin_ready_time: arrive, morning_ready_time: morning, checkout_time: checkout
+      checkin_ready_time: arrive, morning_ready_time: morning, checkout_time: checkout,
+      heated_pump_start: hstart, normal_pump_start: nstart, normal_pump_stop: nstop
     };
     var patch = {};
     Object.keys(next).forEach(function (k) {
       var cur = s[k];
-      var same = /_time$/.test(k) ? hhmm(cur, '') === next[k] : Number(cur) === next[k];
+      var same = /_(time|start|stop)$/.test(k) ? hhmm(cur, '') === next[k] : Number(cur) === next[k];
       if (!same) patch[k] = next[k];
     });
     return { errs: errs, patch: patch };
@@ -534,7 +563,12 @@
     var on = function (id, ev, fn) { var el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
     on('os-enabled', 'change', onEnabled);
     on('os-dry', 'change', onDry);
-    ['os-target', 'os-arrive', 'os-morning', 'os-checkout', 'os-buffer', 'os-heat', 'os-cool'].forEach(function (id) {
+    on('os-psched', 'change', function (e) {
+      var v = e.target.checked;
+      saveSettings({ pump_schedule_enabled: v }, v ? 'Pump schedule managed for heated stays' : 'Pump schedule left as it is',
+        { toast: true, revert: function () { e.target.checked = !v; } });
+    });
+    ['os-target', 'os-arrive', 'os-morning', 'os-checkout', 'os-buffer', 'os-heat', 'os-cool', 'os-hstart', 'os-nstart', 'os-nstop'].forEach(function (id) {
       on(id, 'input', function () { scheduleSave(1000); });
       on(id, 'change', function () { scheduleSave(250); });
       on(id, 'blur', function () { if (saveTimer) scheduleSave(0); });
@@ -593,7 +627,7 @@
     renderOthers();
     // Don't rebuild the settings form under the owner's fingers.
     var a = document.activeElement;
-    var typing = a && a.id && /^os-(target|arrive|morning|checkout|buffer|heat|cool)$/.test(a.id);
+    var typing = a && a.id && /^os-(target|arrive|morning|checkout|buffer|heat|cool|hstart|nstart|nstop)$/.test(a.id);
     if (!typing) renderAuto(); else updateModeBits();
   }
 

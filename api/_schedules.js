@@ -162,15 +162,17 @@ export async function runOne(req, { callVia, endpointIds, preferred, sleep = (ms
     if (edit.error) return { status: 'error', error: edit.error, result: { endpoint: ep, before: read.list.schedules } };
     const result = { endpoint: ep, before: read.list.schedules, sent: edit.params, want: edit.want };
     if (matches(current, edit.want)) return { status: 'done', result: { ...result, verified: true, unchanged: true, after: read.list.schedules } };
-    let resp;
+    let resp = null;
     try {
       resp = await callVia(ep, 'do_schedule_operation', edit.params);
     } catch (e) {
-      return { status: 'error', error: `do_schedule_operation failed: ${scrub(e.message)}`, result };
+      // Jandy's cloud often answers 502 to a command the equipment then carries
+      // out. An error here is "uncertain", not "failed": the re-read decides.
+      result.sendError = scrub(e.message);
     }
     if (isOfflineBody(resp)) return { status: 'retry', error: 'controller offline when sending (not applied)', result };
     const respList = normalizeScheduleList(resp);
-    result.response = respList ? { isError: respList.isError, response: respList.response } : scrub(JSON.stringify(resp));
+    if (resp) result.response = respList ? { isError: respList.isError, response: respList.response } : scrub(JSON.stringify(resp));
     await sleep(verifyWaitMs);
     const again = await readSchedules(callVia, endpointIds, ep, { sleep, waitMs });
     // Sent, but can't check yet: retry — the edit is idempotent and a re-run that
@@ -181,7 +183,7 @@ export async function runOne(req, { callVia, endpointIds, preferred, sleep = (ms
     result.verified = !!after && matches(after.find((s) => String(s.id) === String(p.scheduleId)), edit.want);
     return result.verified
       ? { status: 'done', result }
-      : { status: 'error', error: 'sent, but the re-read does not show the change', result };
+      : { status: 'error', error: result.sendError ? `send failed (${result.sendError}) and the re-read does not show the change` : 'sent, but the re-read does not show the change', result };
   }
 
   return { status: 'error', error: `unknown op "${req.op}"`, result: null };
