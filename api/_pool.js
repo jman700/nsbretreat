@@ -5,6 +5,12 @@ export const AUTO_TIMER_HRS = 3;
 export const GRACE_MS = 30 * 60 * 1000;
 export const SHUTOFF_TIMEOUT_MS = 5 * 60 * 1000;
 export const SHUTOFF_ALERT_THRESHOLD = 2;
+// Jandy's cloud often answers 502/503/504 to a command the equipment carries out
+// anyway (seen on set_spa_heater, set_spa_pump, set_pool_pump). Such an error is
+// "uncertain", not "failed": the next minute's reading shows what really happened
+// and the state machine carries on from there. Alert only if this keeps happening.
+export const CMD_ERROR_ALERT_THRESHOLD = 3;
+export const isUncertainCommandError = (err) => /failed: (50[234]|429)\b/.test(String(err && err.message || err));
 // Absolute safety backstop: if the spa heater is physically on while the state
 // machine is NOT tracking it as an active session (state stuck at 'idle') for
 // this long, force it off and raise a safety alert. Independent of the timer
@@ -196,14 +202,22 @@ export async function reconcile({ status, now, store, iaqua, source = 'cron', ro
   const ctx = { status, now, store, iaqua, source, row };
   try {
     const safety = await enforceHeaterSafety(ctx);
-    if (safety) return safety;
-    if (row.state === 'active')       return await handleActive(ctx);
-    if (row.state === 'shutting_off') return await handleShuttingOff(ctx);
-    return await handleIdle(ctx);
+    const result = safety || (row.state === 'active' ? await handleActive(ctx)
+      : row.state === 'shutting_off' ? await handleShuttingOff(ctx)
+      : await handleIdle(ctx));
+    if (row.cmd_errors) await store.saveState({ cmd_errors: 0 });
+    return result;
   } catch (err) {
-    await store.log({ source, found: snapshot(ctx), action: 'command_error', success: false, detail: err.message })
-      .catch(() => {});
-    return { status, action: 'command_error', anomaly: true, detail: err.message };
+    const n = (Number(row.cmd_errors) || 0) + 1;
+    const uncertain = isUncertainCommandError(err);
+    const anomaly = !uncertain || n >= CMD_ERROR_ALERT_THRESHOLD;
+    const action = anomaly ? 'command_error' : 'command_uncertain';
+    const detail = uncertain
+      ? `${err.message} — ${anomaly ? `${n} command errors in a row` : `may still have worked; re-checking next minute (${n}/${CMD_ERROR_ALERT_THRESHOLD})`}`
+      : err.message;
+    await store.saveState({ cmd_errors: n }).catch(() => {});
+    await store.log({ source, found: snapshot(ctx), action, success: false, detail }).catch(() => {});
+    return { status, action, anomaly, detail };
   }
 }
 

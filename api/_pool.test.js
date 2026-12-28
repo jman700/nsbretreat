@@ -178,6 +178,31 @@ test('command failure during shutdown → anomaly + failed log', async () => {
   assert.equal(store._logs()[0].success, false);
 });
 
+test('502 on a spa command → "uncertain", no alert; next reading decides; 3 in a row → alert', async () => {
+  const now = 100000;
+  const store = makeFakeStore({ id: 1, state: 'shutting_off', end_time: 0, shutoff_attempts: 0, shutting_off_since: now - 1000, spa_mode_since: 0, alerted: false });
+  const err502 = { _calls: () => [], async command(c) { throw new Error(`iAqualink command "${c}" failed: 502 {"message": "Internal server error"}`); } };
+  let r = await reconcile({ status: baseStatus({ spa_heater: 'on', spa_pump: 'on' }), now, store, iaqua: err502, source: 'cron' });
+  assert.equal(r.action, 'command_uncertain');
+  assert.equal(r.anomaly, false);
+  assert.equal(store._state().cmd_errors, 1);
+  // The heater did turn off despite the 502; the pump toggle 502s too.
+  r = await reconcile({ status: baseStatus({ spa_heater: 'off', spa_pump: 'on' }), now: now + 60000, store, iaqua: err502, source: 'cron' });
+  assert.equal(r.anomaly, false);
+  assert.equal(store._state().cmd_errors, 2);
+  // Pump did go off too → settles to idle and the error count resets.
+  const okIaqua = makeFakeIaqua();
+  r = await reconcile({ status: baseStatus({ spa_heater: 'off', spa_pump: 'off' }), now: now + 120000, store, iaqua: okIaqua, source: 'cron' });
+  assert.equal(r.action, 'shutoff_confirmed');
+  assert.equal(store._state().state, 'idle');
+  assert.equal(store._state().cmd_errors, 0);
+  // Three in a row → alert.
+  const s2 = makeFakeStore({ id: 1, state: 'shutting_off', end_time: 0, shutoff_attempts: 0, shutting_off_since: now - 1000, alerted: false });
+  for (let i = 0; i < 3; i++) r = await reconcile({ status: baseStatus({ spa_heater: 'on' }), now: now + i * 1000, store: s2, iaqua: err502, source: 'cron' });
+  assert.equal(r.action, 'command_error');
+  assert.equal(r.anomaly, true);
+});
+
 import { parseHomeScreen, parseDevicesScreen } from './_pool.js';
 
 test('parseHomeScreen normalizes heater, spa_pump, and temps', () => {
