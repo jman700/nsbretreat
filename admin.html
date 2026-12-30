@@ -552,13 +552,13 @@
       <section class="section" aria-labelledby="hm-h">
         <h2 class="section-h" id="hm-h">Monthly usage &amp; cost</h2>
         <div id="heat-monthly" style="display:flex;flex-direction:column;gap:12px"><div class="dash-loading">Loading&hellip;</div></div>
-        <p class="footnote">Cost per heating hour comes from that month’s gas bill: gas used above the base therms, divided by the hours the pool and spa heaters ran (over the bill’s service dates when entered).</p>
+        <p class="footnote">Cost per heating hour comes from that month’s gas bill: gas used above the base therms, divided by the hours the pool and spa heaters ran (over the bill’s service dates when entered). The bill’s fixed charge is left out. Heater hours are logged from July 2026.</p>
       </section>
       <section class="section" aria-labelledby="gb-h">
         <h2 class="section-h" id="gb-h">Gas bills</h2>
         <div id="gas-bill-form"></div>
         <div id="gas-bills"><div class="dash-loading">Loading&hellip;</div></div>
-        <p class="footnote">Florida Public Utilities statements. Base therms = gas used without any heating (water heater, stove, dryer); a month with no heating shows it.</p>
+        <p class="footnote">Florida Public Utilities statements. Base therms = gas used without any heating (water heater, stove, dryer); a month with no heating shows it. Fixed charge = what the bill costs with no gas used (customer charge, fees and their taxes).</p>
       </section>
       <section class="section" aria-labelledby="hs-h">
         <h2 class="section-h" id="hs-h">Recent sessions</h2>
@@ -811,6 +811,17 @@
       return Math.max(0, (Math.min(end, bounds[1]) - Math.max(start, bounds[0])) / 1000);
     }
 
+    // Heater logging began in July 2026: a bill that starts earlier has gas with no logged hours.
+    var HEAT_LOG_START = '2026-07-01';
+    function heatFullyLogged(bill) {
+      return (bill.service_start || bill.period_month + '-01') >= HEAT_LOG_START;
+    }
+    // $ per therm for the gas itself: the bill without its fixed charge. Null when no gas was used.
+    function gasCostPerTherm(bill) {
+      if (!(Number(bill.therms) > 0)) return null;
+      return Math.max(0, Number(bill.cost_usd || 0) - Number(bill.fixed_charge || 0)) / Number(bill.therms);
+    }
+
     // Aggregate one month's sessions + optional bill into usage & cost numbers.
     // With a bill that has service dates, all sessions inside those dates count instead.
     function heatComputeMonth(sessions, bill, allSessions) {
@@ -825,9 +836,9 @@
       var totalHrs = totalSec / 3600;
       var out = { poolSec: poolSec, spaSec: spaSec, totalSec: totalSec, totalHrs: totalHrs,
                   thermsPerHr: null, costPerHr: null, estCost: null, poolCost: null, spaCost: null };
-      if (bill && bill.therms > 0 && totalHrs > 0) {
+      if (bill && bill.therms > 0 && totalHrs > 0 && heatFullyLogged(bill)) {
         var net = Math.max(0, bill.therms - (bill.baseline_therms || 0));
-        var costPerTherm = bill.cost_usd / bill.therms;
+        var costPerTherm = gasCostPerTherm(bill);
         out.thermsPerHr = net / totalHrs;
         out.costPerHr = out.thermsPerHr * costPerTherm;
         out.estCost = totalHrs * out.costPerHr;
@@ -881,7 +892,8 @@
         var label = new Date(key + '-01T00:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
         var rate = m.thermsPerHr != null
           ? m.thermsPerHr.toFixed(2) + ' therms/h \u00b7 $' + m.costPerHr.toFixed(2) + '/h \u00b7 est. $' + m.estCost.toFixed(2) + ' heating'
-          : (bill ? 'No heater hours ' + (heatPeriodBounds(bill) ? 'in the bill’s dates' : 'this month') + ' — a good month for base therms' : 'No gas bill entered yet');
+          : (bill && !heatFullyLogged(bill) ? 'Heater hours not fully logged for this bill'
+          : bill ? 'No heater hours ' + (heatPeriodBounds(bill) ? 'in the bill’s dates' : 'this month') + ' — a good month for base therms' : 'No gas bill entered yet');
         var billLine = bill ? gasBillSummary(bill) : '';
         return '<div class="card month-card">' +
           '<div class="month-top"><span class="month-name">' + label + '</span><span class="month-total">' + heatFmtHrs(m.totalSec) + ' h</span></div>' +
@@ -903,7 +915,8 @@
       if (b.service_start && b.service_end) parts.push(gasShortDate(b.service_start) + ' – ' + gasShortDate(b.service_end));
       parts.push(Number(b.therms || 0) + ' therms');
       parts.push(gasMoney(b.cost_usd));
-      if (Number(b.therms) > 0) parts.push(gasMoney(b.cost_usd / b.therms) + '/therm');
+      if (Number(b.fixed_charge) > 0) parts.push(gasMoney(b.fixed_charge) + ' fixed');
+      if (Number(b.therms) > 0) parts.push(gasMoney(gasCostPerTherm(b)) + '/therm');
       return parts.join(' \u00b7 ');
     }
     function renderGasBills(sessions, billMap) {
@@ -930,7 +943,8 @@
       var el = document.getElementById('gas-bill-form');
       if (!el) return;
       if (!gasBillEdit) { el.innerHTML = ''; return; }
-      var b = gasBillEdit.bill || {};
+      // A new bill starts with the latest bill's fixed charge (it rarely changes).
+      var b = gasBillEdit.bill || { fixed_charge: gasBills.length ? gasBills[0].fixed_charge : '' };
       var v = function (x) { return x === null || x === undefined ? '' : esc(String(x)); };
       el.innerHTML = '<div class="group bill-form" style="margin-bottom:12px">' +
         '<div class="field-row"><label for="gb-month">Bill month</label><input class="in-val" id="gb-month" type="month" style="width:auto" value="' + v(gasBillEdit.month) + '"></div>' +
@@ -938,6 +952,7 @@
         '<div class="field-row"><label for="gb-end">Service to</label><input class="in-val" id="gb-end" type="date" value="' + v(b.service_end) + '"></div>' +
         '<div class="field-row"><label for="gb-therms">Therms used</label><input class="in-val" id="gb-therms" type="number" min="0" step="0.1" inputmode="decimal" placeholder="0" value="' + v(b.therms) + '"></div>' +
         '<div class="field-row"><label for="gb-cost">Total cost</label><span class="in-unit" style="margin:0">$</span><input class="in-val" id="gb-cost" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00" value="' + v(b.cost_usd) + '"></div>' +
+        '<div class="field-row"><label for="gb-fixed">Fixed charge</label><span class="in-unit" style="margin:0">$</span><input class="in-val" id="gb-fixed" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00" value="' + v(b.fixed_charge || '') + '"></div>' +
         '<div class="field-row"><label for="gb-base">Base therms</label><input class="in-val" id="gb-base" type="number" min="0" step="0.1" inputmode="decimal" placeholder="0" value="' + v(b.baseline_therms || '') + '"></div>' +
         '<div class="field-row stack"><label for="gb-notes">Notes</label><input class="in-text" id="gb-notes" type="text" maxlength="200" autocomplete="off" placeholder="Optional" value="' + v(b.notes) + '"></div>' +
         '<div class="field-row stack"><label for="gb-file">Statement (PDF or photo)</label>' +
@@ -959,13 +974,15 @@
       var start = gasVal('gb-start') || null, end = gasVal('gb-end') || null;
       if (!/^\d{4}-\d{2}$/.test(month)) { ownerToast('Pick the bill month', true); return; }
       if (!(therms >= 0) || !(cost >= 0)) { ownerToast('Enter therms used and total cost', true); return; }
+      var fixed = parseFloat(gasVal('gb-fixed')) || 0;
+      if (fixed < 0 || fixed > cost) { ownerToast('The fixed charge can’t be more than the total cost', true); return; }
       if ((start && !end) || (!start && end) || (start && end && end < start)) { ownerToast('Enter both service dates (to after from)', true); return; }
       var other = gasBills.find(function (x) { return x.period_month === month && x.id !== gasBillEdit.id; });
       if (other) { ownerToast('There is already a bill for that month — edit it instead', true); return; }
       var btn = document.getElementById('gb-save');
       if (btn) btn.disabled = true;
       try {
-        var row = { period_month: month, therms: therms, cost_usd: cost, baseline_therms: parseFloat(gasVal('gb-base')) || 0,
+        var row = { period_month: month, therms: therms, cost_usd: cost, fixed_charge: fixed, baseline_therms: parseFloat(gasVal('gb-base')) || 0,
                     service_start: start, service_end: end, notes: gasVal('gb-notes') || null, updated_at: new Date().toISOString() };
         var fileEl = document.getElementById('gb-file');
         var file = fileEl && fileEl.files && fileEl.files[0];
