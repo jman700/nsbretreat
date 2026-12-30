@@ -19,6 +19,10 @@
   var listView = 'upcoming';         // Stays tab segmented control
   var detailId = null;               // #stays/stay/<id>
   var bound = false;
+  var fees = {};                     // stayId → [guest_fees rows] (loaded per stay detail)
+  var feeEdit = null;                // { stayId, id (null = new), draft }
+  var FEE_KINDS = [['pool_heat', 'Pool heating'], ['hot_tub', 'Hot tub'], ['pet', 'Pet fee'], ['cleaning', 'Cleaning'], ['other', 'Other']];
+  var FEE_PER_NIGHT = 40;            // the listed pool-heating price, used only as a hint
 
   // ── Utilities ──────────────────────────────────────────────────────────────
   function esc(s) {
@@ -338,10 +342,108 @@
       sw('data-heat="' + x.id + '" aria-label="Pool heat for ' + esc(title) + '"', !!x.pool_heat, !!x.cancelled || isPast) + '</div></div>' +
       '<p class="footnote">' + (x.pool_heat ? 'Paid heating: the pool is warm by ' + esc(fmtClock(hhmm(s.checkin_ready_time, '16:00'))) +
         ' on arrival and each morning by ' + esc(fmtClock(hhmm(s.morning_ready_time, '08:00'))) + '.' : 'Turn on for guests who paid for pool heating.') + '</p></section>';
+    html += feesSection(x, n);
     if (x.source === 'manual') {
       html += '<div class="group"><button type="button" class="row destructive" data-del="' + x.id + '">Delete booking</button></div>';
     }
+    captureFeeDraft();
     box.detail.innerHTML = html;
+    if (fees[x.id] === undefined) loadFees(x.id);
+    var amt = document.getElementById('os-fee-amount');
+    if (amt && feeEdit && feeEdit.focus) { feeEdit.focus = false; amt.focus(); }
+  }
+
+  // ── Fees paid by the guest ────────────────────────────────────────────────
+  function money(v) { v = Number(v) || 0; return '$' + (v % 1 ? v.toFixed(2) : String(v)); }
+  function feeKindLabel(k) { for (var i = 0; i < FEE_KINDS.length; i++) if (FEE_KINDS[i][0] === k) return FEE_KINDS[i][1]; return k; }
+
+  function loadFees(stayId) {
+    fees[stayId] = null; // loading
+    return sb.from('guest_fees').select('*').eq('stay_id', stayId).order('created_at', { ascending: true })
+      .then(function (r) {
+        if (r.error) throw r.error;
+        fees[stayId] = r.data || [];
+      })
+      .catch(function (err) { fees[stayId] = { error: err.message || String(err) }; })
+      .then(function () { if (String(detailId) === String(stayId)) renderStayDetail(); });
+  }
+
+  // Keep what the owner typed when the detail is re-rendered under them.
+  function captureFeeDraft() {
+    if (!feeEdit || !document.getElementById('os-fee-amount')) return;
+    feeEdit.draft = { kind: val('os-fee-kind'), amount: val('os-fee-amount'), paid_on: val('os-fee-date'), note: val('os-fee-note') };
+  }
+
+  function feeForm(stayId, f) {
+    var d = (feeEdit && feeEdit.draft) || {
+      kind: f ? f.kind : 'pool_heat', amount: f ? String(Number(f.amount)) : '', paid_on: f && f.paid_on ? f.paid_on : '', note: f && f.note ? f.note : ''
+    };
+    return '<div class="field-row"><label for="os-fee-kind">Fee</label><select class="in-val" id="os-fee-kind" style="width:auto">' +
+        FEE_KINDS.map(function (k) { return '<option value="' + k[0] + '"' + (d.kind === k[0] ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') +
+      '</select></div>' +
+      '<div class="field-row"><label for="os-fee-amount">Amount</label><span class="in-unit" style="margin:0">$</span><input class="in-val" id="os-fee-amount" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0" value="' + esc(d.amount) + '"></div>' +
+      '<div class="field-row"><label for="os-fee-date">Paid on</label><input class="in-val" id="os-fee-date" type="date" value="' + esc(d.paid_on) + '"></div>' +
+      '<div class="field-row stack"><label for="os-fee-note">Note</label><input class="in-text" id="os-fee-note" type="text" maxlength="200" autocomplete="off" placeholder="Optional" value="' + esc(d.note) + '"></div>' +
+      '<div class="actions-bar">' +
+        '<button type="button" data-fee-cancel="' + stayId + '">Cancel</button>' +
+        (f ? '<button type="button" class="red" data-fee-del="' + f.id + '">Delete</button>' : '') +
+        '<button type="button" data-fee-save="' + stayId + '" style="font-weight:600">Save</button>' +
+      '</div>';
+  }
+
+  function feesSection(x, n) {
+    var list = fees[x.id];
+    var head = '<section class="section"><h2 class="section-h">Fees paid</h2>';
+    if (list === undefined || list === null) return head + '<div class="group"><div class="dash-loading">Loading&hellip;</div></div></section>';
+    if (list.error) return head + '<div class="group"><p class="err-text">Could not load fees: ' + esc(list.error) + '</p></div></section>';
+    var editing = feeEdit && String(feeEdit.stayId) === String(x.id);
+    var rows = list.map(function (f) {
+      if (editing && feeEdit.id === f.id) return feeForm(x.id, f);
+      var sub = [f.paid_on ? 'Paid ' + fmtShort(f.paid_on) : '', f.note || ''].filter(Boolean).join(' · ');
+      return '<button type="button" class="row" data-fee-edit="' + f.id + '" aria-label="Edit ' + esc(feeKindLabel(f.kind)) + ' fee">' +
+        '<div class="row-text"><span class="t">' + esc(feeKindLabel(f.kind)) + '</span>' + (sub ? '<span class="s">' + esc(sub) + '</span>' : '') + '</div>' +
+        '<span class="row-value">' + esc(money(f.amount)) + '</span>' + chevron() + '</button>';
+    });
+    if (list.length > 1) {
+      var tot = list.reduce(function (a, f) { return a + Number(f.amount || 0); }, 0);
+      rows.push('<div class="row"><span class="row-title" style="font-weight:600">Total</span><span class="row-value" style="color:var(--label);font-weight:600">' + esc(money(tot)) + '</span></div>');
+    }
+    if (editing && feeEdit.id === null) rows.push(feeForm(x.id, null));
+    else rows.push('<button type="button" class="row" data-fee-add="' + x.id + '" style="color:var(--tint);font-weight:500">+ Add a fee</button>');
+    var hasHeat = list.some(function (f) { return f.kind === 'pool_heat'; });
+    var note = x.pool_heat && !hasHeat
+      ? 'No pool-heating fee entered yet — the heating reports count it at the listed $' + FEE_PER_NIGHT + '/night (' + money(n * FEE_PER_NIGHT) + '). Add what the guest actually paid.'
+      : 'What the guest paid for extras. Pool-heating fees feed the heating cost reports.';
+    return head + '<div class="group">' + rows.join('') + '</div><p class="footnote">' + esc(note) + '</p></section>';
+  }
+
+  function onFeeSave(stayId) {
+    var kind = val('os-fee-kind') || 'pool_heat';
+    var amountStr = val('os-fee-amount');
+    var amount = Number(amountStr);
+    if (amountStr === '' || !isFinite(amount) || amount < 0) { flash('Enter the amount paid', true); return; }
+    var row = { stay_id: Number(stayId), kind: kind, amount: Math.round(amount * 100) / 100, paid_on: val('os-fee-date') || null, note: val('os-fee-note') || null };
+    var id = feeEdit && feeEdit.id;
+    var q = id
+      ? sb.from('guest_fees').update(Object.assign({}, row, { updated_at: new Date().toISOString() })).eq('id', id)
+      : sb.from('guest_fees').insert(row);
+    q.then(function (r) {
+      if (r.error) throw r.error;
+      feeEdit = null;
+      flash(id ? 'Fee updated' : 'Fee added');
+      return loadFees(stayId);
+    }).catch(function (err) { flash('Not saved: ' + (err.message || err), true); });
+  }
+
+  function onFeeDelete(feeId) {
+    if (!confirm('Delete this fee?')) return;
+    var stayId = feeEdit && feeEdit.stayId;
+    sb.from('guest_fees').delete().eq('id', feeId).then(function (r) {
+      if (r.error) throw r.error;
+      feeEdit = null;
+      flash('Fee deleted');
+      return loadFees(stayId);
+    }).catch(function (err) { flash('Delete failed: ' + (err.message || err), true); });
   }
 
   // ── Add a direct booking ──────────────────────────────────────────────────
@@ -640,6 +742,15 @@
       if (t && t.matches && t.matches('input[data-heat]')) onHeat(e);
     });
     document.addEventListener('click', function (e) {
+      var fb = e.target.closest && e.target.closest('button[data-fee-add], button[data-fee-edit], button[data-fee-save], button[data-fee-del], button[data-fee-cancel]');
+      if (fb) {
+        if (fb.hasAttribute('data-fee-add')) { feeEdit = { stayId: detailId, id: null, focus: true }; renderStayDetail(); }
+        else if (fb.hasAttribute('data-fee-edit')) { feeEdit = { stayId: detailId, id: Number(fb.getAttribute('data-fee-edit')), focus: true }; renderStayDetail(); }
+        else if (fb.hasAttribute('data-fee-cancel')) { feeEdit = null; renderStayDetail(); }
+        else if (fb.hasAttribute('data-fee-save')) onFeeSave(fb.getAttribute('data-fee-save'));
+        else onFeeDelete(Number(fb.getAttribute('data-fee-del')));
+        return;
+      }
       var t = e.target.closest && e.target.closest('button[data-del], .seg button[data-view], #os-refresh');
       if (!t) return;
       if (t.id === 'os-refresh') {
@@ -661,7 +772,12 @@
     });
     window.addEventListener('owner-route', function (e) {
       var r = e.detail || {};
-      if (r.route === 'stays/stay') { detailId = r.param; renderStayDetail(); }
+      if (r.route === 'stays/stay') {
+        if (String(detailId) !== String(r.param)) feeEdit = null;
+        detailId = r.param;
+        delete fees[r.param];   // fresh fees each time the stay is opened
+        renderStayDetail();
+      }
     });
     // Learned rates saved on the rates screen (js/admin-charts.js) — reflect them here.
     window.addEventListener('owner-settings-changed', function (e) {

@@ -366,6 +366,8 @@
     .bill-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
     .bill-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--label-2); min-width: 0; }
     .heat-bill-input { width: 100%; min-width: 0; min-height: 40px; border: 1px solid var(--fill-2); border-radius: 10px; padding: 6px 10px; font-size: 16px; color: var(--label); background: #fff; font-variant-numeric: tabular-nums; }
+.bill-form .field-row > label { font-size: 16px; }
+    .bill-form input[type="file"] { font-size: 14px; max-width: 100%; }
     .heat-bill-input:focus { outline: none; border-color: var(--tint); box-shadow: 0 0 0 3px rgba(0, 96, 57, 0.15); }
     .heat-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; }
     .heat-pager-info { font-size: 13px; color: var(--label-2); text-align: center; }
@@ -550,7 +552,13 @@
       <section class="section" aria-labelledby="hm-h">
         <h2 class="section-h" id="hm-h">Monthly usage &amp; cost</h2>
         <div id="heat-monthly" style="display:flex;flex-direction:column;gap:12px"><div class="dash-loading">Loading&hellip;</div></div>
-        <p class="footnote">Enter the gas bill for a month to estimate cost per heating hour. Base therms = the gas used without any heating.</p>
+        <p class="footnote">Cost per heating hour comes from that month’s gas bill: gas used above the base therms, divided by the hours the pool and spa heaters ran (over the bill’s service dates when entered).</p>
+      </section>
+      <section class="section" aria-labelledby="gb-h">
+        <h2 class="section-h" id="gb-h">Gas bills</h2>
+        <div id="gas-bill-form"></div>
+        <div id="gas-bills"><div class="dash-loading">Loading&hellip;</div></div>
+        <p class="footnote">Florida Public Utilities statements. Base therms = gas used without any heating (water heater, stove, dryer); a month with no heating shows it.</p>
       </section>
       <section class="section" aria-labelledby="hs-h">
         <h2 class="section-h" id="hs-h">Recent sessions</h2>
@@ -745,9 +753,12 @@
       }
       var sessions = sess.data || [];
       var billMap = {};
-      (bills.data || []).forEach(function (b) { billMap[b.period_month] = b; });
+      gasBills = (bills.data || []).slice().sort(function (a, b) { return a.period_month < b.period_month ? 1 : -1; });
+      gasBills.forEach(function (b) { billMap[b.period_month] = b; });
+      heatSessionsAll = sessions;
       renderHeatCards(sessions, billMap);
       renderHeatMonthly(sessions, billMap);
+      renderGasBills(sessions, billMap);
       renderHeatSessions(sessions);
       loadHeatLog();
     }
@@ -787,11 +798,27 @@
       el.innerHTML = '<div class="group">' + body + '</div>';
     }
 
+    // Sessions clipped to a bill's service period [service_start, service_end] (whole days, local).
+    function heatPeriodBounds(bill) {
+      if (!bill || !bill.service_start || !bill.service_end) return null;
+      var a = new Date(bill.service_start + 'T00:00:00').getTime();
+      var b = new Date(bill.service_end + 'T00:00:00').getTime() + 86400000;
+      return b > a ? [a, b] : null;
+    }
+    function heatClippedSeconds(s, bounds) {
+      var start = s.started_at, end = s.ended_at || (s.is_active ? Date.now() : s.started_at + heatSessionSeconds(s) * 1000);
+      if (!bounds) return heatSessionSeconds(s);
+      return Math.max(0, (Math.min(end, bounds[1]) - Math.max(start, bounds[0])) / 1000);
+    }
+
     // Aggregate one month's sessions + optional bill into usage & cost numbers.
-    function heatComputeMonth(sessions, bill) {
+    // With a bill that has service dates, all sessions inside those dates count instead.
+    function heatComputeMonth(sessions, bill, allSessions) {
       var poolSec = 0, spaSec = 0;
+      var bounds = heatPeriodBounds(bill);
+      if (bounds && allSessions) sessions = allSessions.filter(function (s) { return heatClippedSeconds(s, bounds) > 0; });
       sessions.forEach(function (s) {
-        var d = heatSessionSeconds(s);
+        var d = bounds && allSessions ? heatClippedSeconds(s, bounds) : heatSessionSeconds(s);
         if (s.heater_type === 'pool') poolSec += d; else if (s.heater_type === 'spa') spaSec += d;
       });
       var totalSec = poolSec + spaSec;
@@ -813,7 +840,7 @@
     function renderHeatCards(sessions, billMap) {
       var key = heatMonthKey(Date.now());
       var thisMonth = sessions.filter(function (s) { return heatMonthKey(s.started_at) === key; });
-      var m = heatComputeMonth(thisMonth, billMap[key]);
+      var m = heatComputeMonth(thisMonth, billMap[key], sessions);
       var active = sessions.find(function (s) { return s.is_active; });
       var cost = m.estCost != null ? '$' + m.estCost.toFixed(2) : '—';
       var costSub = m.estCost != null ? 'from this month’s bill' : 'add the gas bill';
@@ -849,36 +876,138 @@
 
       document.getElementById('heat-monthly').innerHTML = keys.map(function (key) {
         var monthSessions = sessions.filter(function (s) { return heatMonthKey(s.started_at) === key; });
-        var bill = billMap[key] || { therms: '', cost_usd: '', baseline_therms: 0 };
-        var m = heatComputeMonth(monthSessions, billMap[key]);
+        var bill = billMap[key];
+        var m = heatComputeMonth(monthSessions, bill, sessions);
         var label = new Date(key + '-01T00:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
         var rate = m.thermsPerHr != null
-          ? m.thermsPerHr.toFixed(2) + ' therms/h \u00b7 $' + m.costPerHr.toFixed(2) + '/h'
-          : 'No bill entered yet';
+          ? m.thermsPerHr.toFixed(2) + ' therms/h \u00b7 $' + m.costPerHr.toFixed(2) + '/h \u00b7 est. $' + m.estCost.toFixed(2) + ' heating'
+          : (bill ? 'No heater hours ' + (heatPeriodBounds(bill) ? 'in the bill’s dates' : 'this month') + ' — a good month for base therms' : 'No gas bill entered yet');
+        var billLine = bill ? gasBillSummary(bill) : '';
         return '<div class="card month-card">' +
           '<div class="month-top"><span class="month-name">' + label + '</span><span class="month-total">' + heatFmtHrs(m.totalSec) + ' h</span></div>' +
-          '<div class="month-meta">Pool ' + heatFmtHrs(m.poolSec) + ' h \u00b7 Spa ' + heatFmtHrs(m.spaSec) + ' h<br>' + rate + '</div>' +
-          '<div class="bill-grid">' +
-            '<label>Therms<input class="heat-bill-input" id="bill-therms-' + key + '" type="number" step="0.1" inputmode="decimal" placeholder="—" value="' + (bill.therms === '' ? '' : bill.therms) + '"></label>' +
-            '<label>Cost $<input class="heat-bill-input" id="bill-cost-' + key + '" type="number" step="0.01" inputmode="decimal" placeholder="—" value="' + (bill.cost_usd === '' ? '' : bill.cost_usd) + '"></label>' +
-            '<label>Base therms<input class="heat-bill-input" id="bill-base-' + key + '" type="number" step="0.1" inputmode="decimal" value="' + (bill.baseline_therms || 0) + '"></label>' +
-          '</div>' +
-          '<div class="actions"><button type="button" class="btn-sm" onclick="saveHeatBill(\'' + key + '\')">Save bill</button></div>' +
+          '<div class="month-meta">Pool ' + heatFmtHrs(m.poolSec) + ' h \u00b7 Spa ' + heatFmtHrs(m.spaSec) + ' h' +
+            (bill && heatPeriodBounds(bill) ? ' (bill dates)' : '') + '<br>' + rate + (billLine ? '<br>Bill: ' + esc(billLine) : '') + '</div>' +
+          '<div class="actions"><button type="button" class="btn-sm" onclick="openGasBill(\'' + key + '\')">' + (bill ? 'Edit bill' : 'Add bill') + '</button></div>' +
           '</div>';
       }).join('');
     }
 
-    async function saveHeatBill(month) {
-      var therms = parseFloat(document.getElementById('bill-therms-' + month).value) || 0;
-      var cost = parseFloat(document.getElementById('bill-cost-' + month).value) || 0;
-      var baseline = parseFloat(document.getElementById('bill-base-' + month).value) || 0;
-      var _a = await sb.from('heating_bills').upsert(
-        { period_month: month, therms: therms, cost_usd: cost, baseline_therms: baseline, updated_at: new Date().toISOString() },
-        { onConflict: 'period_month' }
-      );
-      if (_a.error) { alert('Failed to save bill: ' + _a.error.message); return; }
-      ownerToast('Bill saved');
+    // ── Gas bills (heating_bills + statements in storage bucket gas-bills) ──
+    var gasBills = [];
+    var heatSessionsAll = [];
+    var gasBillEdit = null;   // { id|null, month }
+    function gasMoney(v) { return '$' + Number(v || 0).toFixed(2); }
+    function gasShortDate(d) { return new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); }
+    function gasBillSummary(b) {
+      var parts = [];
+      if (b.service_start && b.service_end) parts.push(gasShortDate(b.service_start) + ' – ' + gasShortDate(b.service_end));
+      parts.push(Number(b.therms || 0) + ' therms');
+      parts.push(gasMoney(b.cost_usd));
+      if (Number(b.therms) > 0) parts.push(gasMoney(b.cost_usd / b.therms) + '/therm');
+      return parts.join(' \u00b7 ');
+    }
+    function renderGasBills(sessions, billMap) {
+      var el = document.getElementById('gas-bills');
+      var rows = gasBills.map(function (b) {
+        var label = new Date(b.period_month + '-01T00:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+        return '<button type="button" class="row" onclick="openGasBill(\'' + b.period_month + '\')">' +
+          '<div class="row-text"><span class="t">' + esc(label) + '</span><span class="s">' + esc(gasBillSummary(b)) + (b.notes ? ' \u00b7 ' + esc(b.notes) : '') + '</span></div>' +
+          (b.statement_path ? '<span class="chip">PDF</span>' : '') + '</button>';
+      });
+      rows.push('<button type="button" class="row" style="color:var(--tint);font-weight:500" onclick="openGasBill(null)">+ Add a gas bill</button>');
+      el.innerHTML = '<div class="group">' + rows.join('') + '</div>';
+      renderGasBillForm();
+    }
+    function openGasBill(month) {
+      var b = month ? gasBills.find(function (x) { return x.period_month === month; }) : null;
+      if (!month) { var d = new Date(); d.setMonth(d.getMonth() - 1); month = heatMonthKey(d.getTime()); }
+      gasBillEdit = { id: b ? b.id : null, month: month, bill: b || null };
+      renderGasBillForm();
+      var f = document.getElementById('gas-bill-form');
+      if (f && f.scrollIntoView) f.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    function renderGasBillForm() {
+      var el = document.getElementById('gas-bill-form');
+      if (!el) return;
+      if (!gasBillEdit) { el.innerHTML = ''; return; }
+      var b = gasBillEdit.bill || {};
+      var v = function (x) { return x === null || x === undefined ? '' : esc(String(x)); };
+      el.innerHTML = '<div class="group bill-form" style="margin-bottom:12px">' +
+        '<div class="field-row"><label for="gb-month">Bill month</label><input class="in-val" id="gb-month" type="month" style="width:auto" value="' + v(gasBillEdit.month) + '"></div>' +
+        '<div class="field-row"><label for="gb-start">Service from</label><input class="in-val" id="gb-start" type="date" value="' + v(b.service_start) + '"></div>' +
+        '<div class="field-row"><label for="gb-end">Service to</label><input class="in-val" id="gb-end" type="date" value="' + v(b.service_end) + '"></div>' +
+        '<div class="field-row"><label for="gb-therms">Therms used</label><input class="in-val" id="gb-therms" type="number" min="0" step="0.1" inputmode="decimal" placeholder="0" value="' + v(b.therms) + '"></div>' +
+        '<div class="field-row"><label for="gb-cost">Total cost</label><span class="in-unit" style="margin:0">$</span><input class="in-val" id="gb-cost" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00" value="' + v(b.cost_usd) + '"></div>' +
+        '<div class="field-row"><label for="gb-base">Base therms</label><input class="in-val" id="gb-base" type="number" min="0" step="0.1" inputmode="decimal" placeholder="0" value="' + v(b.baseline_therms || '') + '"></div>' +
+        '<div class="field-row stack"><label for="gb-notes">Notes</label><input class="in-text" id="gb-notes" type="text" maxlength="200" autocomplete="off" placeholder="Optional" value="' + v(b.notes) + '"></div>' +
+        '<div class="field-row stack"><label for="gb-file">Statement (PDF or photo)</label>' +
+          (b.statement_path ? '<div class="actions"><button type="button" class="btn-sm" onclick="viewGasStatement(' + b.id + ')">View statement</button><span class="s" style="font-size:13px;color:var(--label-2)">Choose a file to replace it</span></div>' : '') +
+          '<input id="gb-file" type="file" accept="application/pdf,image/*"></div>' +
+        '<div class="actions-bar">' +
+          '<button type="button" onclick="closeGasBill()">Cancel</button>' +
+          (gasBillEdit.id ? '<button type="button" class="red" onclick="deleteGasBill()">Delete</button>' : '') +
+          '<button type="button" id="gb-save" style="font-weight:600" onclick="saveGasBill()">Save</button>' +
+        '</div></div>';
+    }
+    function closeGasBill() { gasBillEdit = null; renderGasBillForm(); }
+    function gasVal(id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }
+    async function saveGasBill() {
+      if (!gasBillEdit) return;
+      var month = gasVal('gb-month');
+      var therms = parseFloat(gasVal('gb-therms'));
+      var cost = parseFloat(gasVal('gb-cost'));
+      var start = gasVal('gb-start') || null, end = gasVal('gb-end') || null;
+      if (!/^\d{4}-\d{2}$/.test(month)) { ownerToast('Pick the bill month', true); return; }
+      if (!(therms >= 0) || !(cost >= 0)) { ownerToast('Enter therms used and total cost', true); return; }
+      if ((start && !end) || (!start && end) || (start && end && end < start)) { ownerToast('Enter both service dates (to after from)', true); return; }
+      var other = gasBills.find(function (x) { return x.period_month === month && x.id !== gasBillEdit.id; });
+      if (other) { ownerToast('There is already a bill for that month — edit it instead', true); return; }
+      var btn = document.getElementById('gb-save');
+      if (btn) btn.disabled = true;
+      try {
+        var row = { period_month: month, therms: therms, cost_usd: cost, baseline_therms: parseFloat(gasVal('gb-base')) || 0,
+                    service_start: start, service_end: end, notes: gasVal('gb-notes') || null, updated_at: new Date().toISOString() };
+        var fileEl = document.getElementById('gb-file');
+        var file = fileEl && fileEl.files && fileEl.files[0];
+        var oldPath = gasBillEdit.bill && gasBillEdit.bill.statement_path;
+        if (file) {
+          if (file.size > 20 * 1024 * 1024) throw new Error('That file is over 20 MB');
+          var ext = (file.name.split('.').pop() || 'pdf').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'pdf';
+          var path = month + '/statement-' + Date.now() + '.' + ext;
+          var up = await sb.storage.from('gas-bills').upload(path, file, { contentType: file.type || 'application/octet-stream', upsert: false });
+          if (up.error) throw up.error;
+          row.statement_path = path;
+        }
+        var res = gasBillEdit.id
+          ? await sb.from('heating_bills').update(row).eq('id', gasBillEdit.id)
+          : await sb.from('heating_bills').insert(row);
+        if (res.error) throw res.error;
+        if (file && oldPath) await sb.storage.from('gas-bills').remove([oldPath]);
+        gasBillEdit = null;
+        ownerToast('Gas bill saved');
+        loadHeating();
+      } catch (e) {
+        if (btn) btn.disabled = false;
+        ownerToast('Not saved: ' + (e.message || e), true);
+      }
+    }
+    async function deleteGasBill() {
+      if (!gasBillEdit || !gasBillEdit.id || !confirm('Delete this gas bill?')) return;
+      var b = gasBillEdit.bill;
+      var res = await sb.from('heating_bills').delete().eq('id', b.id);
+      if (res.error) { ownerToast('Delete failed: ' + res.error.message, true); return; }
+      if (b.statement_path) await sb.storage.from('gas-bills').remove([b.statement_path]);
+      gasBillEdit = null;
+      ownerToast('Gas bill deleted');
       loadHeating();
+    }
+    async function viewGasStatement(id) {
+      var b = gasBills.find(function (x) { return x.id === id; });
+      if (!b || !b.statement_path) return;
+      var w = window.open('', '_blank');   // open now (popup rules), point it at the file once signed
+      var r = await sb.storage.from('gas-bills').createSignedUrl(b.statement_path, 600);
+      if (r.error) { if (w) w.close(); ownerToast('Could not open the statement: ' + r.error.message, true); return; }
+      if (w) w.location = r.data.signedUrl; else location.href = r.data.signedUrl;
     }
 
     var heatPage = 0;

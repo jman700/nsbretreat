@@ -479,7 +479,9 @@
 
   // ── Heating per stay ──────────────────────────────────────────────────────
   // RPC rows -> table rows (newest first), hiding past stays with no data at all.
-  function stayRows(rows, nowMs) {
+  // feesByStay (optional): { stayId: total pool-heat fee recorded in guest_fees }.
+  // A stay without a recorded fee falls back to nights × FEE_PER_NIGHT (feeEstimated).
+  function stayRows(rows, nowMs, feesByStay) {
     var out = [], hidden = 0;
     (rows || []).forEach(function (r) {
       var ws = Date.parse(r.window_start), we = Date.parse(r.window_end);
@@ -496,7 +498,8 @@
         status: status, coverage: coverage,
         heaterHours: status === 'upcoming' ? null : heaterHours,
         pumpHours: status === 'upcoming' ? null : (num(r.pump_minutes) || 0) / 60,
-        fee: nights * FEE_PER_NIGHT,
+        fee: feesByStay && feesByStay[r.stay_id] !== undefined ? feesByStay[r.stay_id] : nights * FEE_PER_NIGHT,
+        feeEstimated: !(feesByStay && feesByStay[r.stay_id] !== undefined),
         perNight: status === 'upcoming' || !nights ? null : heaterHours / nights,
       });
     });
@@ -1309,9 +1312,16 @@
   // ── Heating per stay ──────────────────────────────────────────────────────
   function loadStays() {
     var since = addDaysStr(nyDateStr(Date.now()), -365);
-    return client().rpc('pool_heating_by_stay', { p_since: since }).then(function (res) {
+    return Promise.all([
+      client().rpc('pool_heating_by_stay', { p_since: since }),
+      client().from('guest_fees').select('stay_id, amount').eq('kind', 'pool_heat'),
+    ]).then(function (all) {
+      var res = all[0];
       if (res.error) throw res.error;
-      state.stayData = stayRows(res.data, Date.now());
+      var fees = {};
+      // Fees are optional: if they can't be read, fall back to the per-night estimate.
+      if (!all[1].error) (all[1].data || []).forEach(function (f) { fees[f.stay_id] = (fees[f.stay_id] || 0) + Number(f.amount || 0); });
+      state.stayData = stayRows(res.data, Date.now(), fees);
       renderStays(state.stayData);
       renderStatus();   // the hero names the heated stay in progress
     }).catch(function (err) {
@@ -1321,6 +1331,7 @@
   }
 
   var SOURCE_TEXT = { airbnb: 'Airbnb', vrbo: 'VRBO', manual: 'Direct' };
+  function fmtMoney(v) { v = Number(v) || 0; return v % 1 ? v.toFixed(2) : String(v); }
   function renderStays(data) {
     var el = state.el.stays;
     clearAfterHeader(el);
@@ -1346,7 +1357,7 @@
       var ht = h('span', 't', r.heaterHours === null ? '\u2014' : r.heaterHours.toFixed(1) + ' h');
       if (r.pumpHours !== null) ht.title = 'Pump ran ' + r.pumpHours.toFixed(1) + ' h';
       trail.appendChild(ht);
-      trail.appendChild(h('span', 's', '$' + r.fee + ' fee'));
+      trail.appendChild(h('span', 's', '$' + fmtMoney(r.fee) + (r.feeEstimated ? ' fee (est.)' : ' paid')));
       row.appendChild(trail);
       group.appendChild(row);
       tot.nights += r.nights; tot.fee += r.fee; tot.heater += r.heaterHours || 0;
@@ -1360,12 +1371,12 @@
       fr.appendChild(ft);
       var trl = h('div', 'row-trail');
       trl.appendChild(h('span', 't', tot.heater.toFixed(1) + ' h'));
-      trl.appendChild(h('span', 's', '$' + tot.fee + ' fees'));
+      trl.appendChild(h('span', 's', '$' + fmtMoney(tot.fee) + ' fees'));
       fr.appendChild(trl);
       group.appendChild(fr);
     }
     el.appendChild(group);
-    var note = 'Stays with paid pool heating. Heater hours count from 2 days before check-in until 10 AM on check-out day; the fee is $' + FEE_PER_NIGHT + ' per night.';
+    var note = 'Stays with paid pool heating. Heater hours count from 2 days before check-in until 10 AM on check-out day. Fees are what the guest paid (stay \u2192 Fees paid); \u201cest.\u201d means none entered yet, counted at $' + FEE_PER_NIGHT + ' per night.';
     if (data.hidden) note += ' ' + data.hidden + ' earlier stay' + (data.hidden === 1 ? '' : 's') + ' from before logging started not shown.';
     el.appendChild(h('p', 'footnote', note));
   }
