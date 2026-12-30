@@ -339,6 +339,17 @@ test('stayRows: fee, heater hours per night, status and hidden pre-logging stays
   assert.equal(done.heaterHours, 9);
   assert.equal(done.perNight, 3);
   assert.equal(done.coverage, 1);
+  assert.equal(done.feeEstimated, true);
+});
+
+test('stayRows: a recorded pool-heat fee replaces the per-night estimate', () => {
+  const now = Date.UTC(2027, 0, 10, 17, 0);
+  const out = core.stayRows([{
+    stay_id: 33, label: 'TEST-B', source: 'vrbo', check_in: '2027-01-01', check_out: '2027-01-08', nights: 7,
+    window_start: '2026-12-30T05:00:00Z', window_end: '2027-01-08T15:00:00Z', heater_minutes: 600, pump_minutes: 900, readings: 12000,
+  }], now, { 33: 245 });
+  assert.equal(out.rows[0].fee, 245);
+  assert.equal(out.rows[0].feeEstimated, false);
 });
 
 // ── pool hero ───────────────────────────────────────────────────────────────
