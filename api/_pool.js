@@ -307,6 +307,7 @@ export async function fetchStatus(iaqua, { rereads = OFFLINE_REREADS, waitMs = O
     const devData = await iaqua.command('get_devices');
     const devScreen = devData.devices_screen || [];
     const aux = Array.isArray(devScreen) ? parseDevicesScreen(devScreen) : {};
+    status.aux = aux;   // every aux_N state (owner controls read aux_3 etc.)
     if (AUX_JETS in aux) status.spa_jets = parseInt(aux[AUX_JETS], 10) > 0 ? 'on' : 'off';
     if (AUX_LIGHT in aux) {
       const v = parseInt(aux[AUX_LIGHT], 10);

@@ -8,6 +8,8 @@
 //   2. Plan (api/_heat_plan.js): heated stays → desired pool heater / set point / pump.
 //   3. Executor: edge-triggered, retried, logged. Safety rules:
 //      • automation_enabled = false → compute + store the preview only, send nothing.
+//      • owner pause (owner_settings.automation_hold_until in the future) → same; when it
+//        ends every equipment state is re-checked from scratch (hand changes forgotten).
 //      • dry_run = true            → log intended commands once per desired-state change, send nothing.
 //      • spa in use (spa pump on, spa heater on, spa_timer active / shutting_off, or the
 //        spa_timer row changed < 3 min ago) → send nothing this tick (the RS-4 Combo
@@ -394,8 +396,22 @@ export async function runAutomation({ sb, iaqua, status, now = Date.now(), notif
     catch (e) { console.error('[automation] alert failed:', e.message); }
   };
 
+  // Owner pause (owner app → Controls): send nothing until automation_hold_until.
+  const holdUntil = row.automation_hold_until ? Date.parse(row.automation_hold_until) : 0;
+  const held = settings.automation_enabled === true && holdUntil > now;
+
   let result;
   try {
+    if (held) {
+      state.held = true;
+      return { action: 'held', sent: [], desired, heating: plan.heating, pumpOn: plan.pumpOn, estTemp };
+    }
+    if (state.held) {
+      // Pause over: re-check everything from scratch (the owner may have switched things).
+      for (const e of Object.values(state.exec || {})) { e.achieved = false; e.overridden = false; e.attempts = 0; e.lastAttemptAt = null; e.gaveUp = false; }
+      state.held = false;
+      await writeLog({ stay_id: plan.stayId, dry_run: false, action: 'owner_hold', success: true, detail: 'Owner pause ended — automation resumed' });
+    }
     result = await runExecutor({ desired, status, state, settings, now, spaBusy, iaqua, log: writeLog, alert, saveState, stayId: plan.stayId });
     // 6. The equipment's own Filter Pump schedule (isolated: never blocks the above).
     if (callVia && endpointIds.length) {

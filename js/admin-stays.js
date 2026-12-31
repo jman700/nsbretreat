@@ -173,6 +173,9 @@
   function planWarnings(s) {
     var st = s.automation_state || {};
     var out = [];
+    if (s.automation_hold_until && Date.parse(s.automation_hold_until) > Date.now()) {
+      out.push({ cls: 'warn', text: 'Automation paused until ' + esc(new Date(s.automation_hold_until).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' })) + ' (Pool → Controls).' });
+    }
     var exec = st.exec || {};
     var names = { pool_heater: 'pool heater', pool_pump: 'pool pump', pool_set_point: 'pool set point' };
     Object.keys(exec).forEach(function (k) {
