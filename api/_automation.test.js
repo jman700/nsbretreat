@@ -580,3 +580,19 @@ test('pool pump ON keeps retrying every 3 min after 3 failures, with one alert',
   await h.tick(want, baseStatus({ pool_pump: 'on' }), T0 + 31 * M);
   assert.equal(h.state.exec.pool_pump.achieved, true);
 });
+
+test('runAutomation: owner pause sends nothing until it ends, then re-checks from scratch', async () => {
+  const until = new Date(ny('2027-01-08', '12:00') + 60 * M).toISOString();
+  const sb = world({ settings: { automation_enabled: true, dry_run: false, automation_hold_until: until }, stays: heated });
+  const iaqua = fakeIaqua();
+  const off = baseStatus({ pool_heater: 'off' });
+  const r = await runAutomation({ sb, iaqua, status: off, now: ny('2027-01-08', '12:00'), notifier: fakeNotifier(), env: NO_FEEDS, fetchFn: fakeFetch({}) });
+  assert.equal(r.action, 'held');
+  assert.equal(iaqua.sent.length, 0);
+  assert.equal(sb.tables.owner_settings[0].automation_state.held, true);
+  // After the pause: heater wanted on → sent, and the end of the pause is logged.
+  await runAutomation({ sb, iaqua, status: off, now: ny('2027-01-08', '13:01'), notifier: fakeNotifier(), env: NO_FEEDS, fetchFn: fakeFetch({}) });
+  assert.ok(iaqua.sent.some((s) => s.cmd === 'set_pool_heater'));
+  assert.ok(sb.tables.automation_log.some((l) => l.action === 'owner_hold'));
+  assert.equal(sb.tables.owner_settings[0].automation_state.held, false);
+});

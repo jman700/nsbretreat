@@ -95,6 +95,9 @@
     },
     "api/pool-status.js": {
       "maxDuration": 30
+    },
+    "api/owner-pool.js": {
+      "maxDuration": 30
     }
   }
 }
